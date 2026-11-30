@@ -1,0 +1,66 @@
+# Architecture — FlatMaates
+
+## 1. Architectural Principles
+
+1. **Clean Architecture & Feature-First Organization**: Code is organized by business feature (`auth`, `flat`, `members`, `presence`, `expenses`, `bills`, `payment_detection`, `review_queue`, `balances`, `settlements`, `statements`, `settings`), each split into `data/`, `domain/`, and `presentation/`.
+2. **Strict Dependency Direction**: `Presentation → Domain → Data`. UI widgets never import Drift tables or issue Supabase queries directly.
+3. **MVVM + Unidirectional Data Flow**: Riverpod providers/notifiers expose immutable state to Material 3 views.
+4. **Server-Authoritative Financial Truth**: PostgreSQL (via Supabase) is the single source of truth. SQLite (Drift) is an offline cache, local working state, and outbox queue.
+5. **Explicit State Machines**: Expense, settlement, membership, and presence lifecycles are modeled as explicit, validated domain models.
+6. **Minimal Dependencies**: Only essential, well-maintained packages are included.
+
+---
+
+## 2. Authentication & Routing Flow (Phase 1)
+
+```text
+Supabase Auth (authStateChanges)
+    ↓
+SupabaseAuthRepository (maps AuthException/SocketException -> AppFailure)
+    ↓
+authStateStreamProvider + authControllerProvider (Riverpod)
+    ↓
+routerProvider (GoRouter refreshListenable + redirect guard)
+    ↓
+Splash (/splash) ──▶ Authenticated? ──▶ YES: Home (/)
+                         │
+                         └── NO: Login (/login) ◀──▶ Register (/register)
+```
+
+---
+
+## 3. Project Directory Structure
+
+```text
+lib/
+├── app/
+│   ├── app.dart                 # Root MaterialApp.router
+│   ├── router.dart              # go_router with auth guard & redirects
+│   ├── theme/                   # Material 3 light/dark themes
+│   └── bootstrap/               # App initialization & Riverpod providers
+├── core/
+│   ├── constants/               # Environment config (dev/staging/prod)
+│   ├── errors/                  # Sealed AppFailure hierarchy
+│   ├── network/                 # Connectivity abstraction
+│   ├── result/                  # Result<T> (Success / Failure)
+│   ├── security/                # SecureStorageService wrapper
+│   └── utils/                   # Money (integer paise), AppLogger
+├── data/
+│   ├── local/                   # Drift AppDatabase + SyncOutbox table
+│   └── remote/                  # SupabaseService + remote services
+└── features/
+    ├── auth/                    # AuthUser, AuthRepository, AuthValidators, Login/Register UI
+    ├── flat/                    # Flat, FlatInvite, FlatRepository, FlatsList/Create/Detail/Invite/Join UI
+    ├── members/                 # FlatRole, MembershipStatus, FlatMember, MembersRepository, FlatMembersScreen
+    ├── presence/                # PresenceStatus, PresenceRange, PresenceRepository, FlatPresenceScreen
+    ├── bills/                   # RecurringBill, BillInstance, repositories, Riverpod providers
+    ├── payments/                # PaymentEvent, PaymentEventsRepository, providers
+    ├── expenses/                # ExpenseDraft, Expense, repositories, providers
+    ├── expense_splits/          # ExpenseSplit, atomic RPC repository, providers
+    ├── ledger/                  # Immutable LedgerEntry, RPC repository, providers
+    ├── balance/                 # Derived MemberBalance, read-only repository, providers
+    └── ...                      # Future feature scaffolds
+supabase/
+├── migrations/                  # 001_extensions.sql .. 022_member_balances.sql
+└── tests/                       # rls_security_test.sql .. member_balances_security_test.sql
+```
