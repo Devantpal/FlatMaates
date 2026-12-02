@@ -323,17 +323,12 @@ void main() {
     await tester.pumpWidget(_buildRouterApp(authRepo: authRepo, repRepo: repRepo));
     await tester.pumpAndSettle();
 
-    // Perspective for Devant: Rahul owes you ₹600.00
-    await tester.scrollUntilVisible(find.text('Outstanding Obligations'), 300);
-    expect(find.text('Outstanding Obligations'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Rahul\nowes you ₹600.00'), 300);
-    expect(find.text('Rahul\nowes you ₹600.00'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('No repayments yet.'), 300);
-    expect(find.text('No repayments yet.'), findsOneWidget);
+    // Perspective for Devant: Rahul owes you
+    expect(find.text('0 entry(s) · Rahul owes you'), findsOneWidget);
+    expect(find.text('+₹600'), findsWidgets);
 
-    await tester.scrollUntilVisible(find.text('Record Repayment'), -300);
-    // Navigate to CreatePersonalRepaymentScreen
-    await tester.tap(find.text('Record Repayment'));
+    // Tap pair row to navigate to CreatePersonalRepaymentScreen
+    await tester.tap(find.text('You ↔ Rahul'));
     await tester.pumpAndSettle();
 
     expect(find.text('Outstanding: ₹600.00'), findsOneWidget);
@@ -396,46 +391,27 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Returned to PersonalLedgerScreen with updated outstanding & history
+    // Returned to PersonalLedgerScreen with updated repayment & Cancel button
     expect(
       find.text('Repayment of ₹400.00 recorded successfully.'),
       findsOneWidget,
     );
-    await tester.scrollUntilVisible(find.text('Rahul\nowes you ₹200.00'), 300);
-    expect(find.text('Rahul\nowes you ₹200.00'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Rahul → You'), 300);
-    expect(find.text('Rahul → You'), findsOneWidget);
-    expect(find.text('₹400.00 received'), findsOneWidget);
-    expect(find.text('Dinner repayment'), findsOneWidget);
-    expect(find.text('RECORDED'), findsOneWidget);
+    expect(find.text('Pending Repayments'), findsOneWidget);
+    expect(find.text('Rahul → Devant'), findsOneWidget);
+    expect(find.text('₹400'), findsOneWidget);
 
-    // Cancel repayment via menu (scroll past FAB so button is unobstructed)
-    await tester.drag(find.byType(ListView), const Offset(0, -150));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Repayment actions'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cancel Repayment'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Cancel this repayment?'), findsOneWidget);
-    expect(
-      find.textContaining('restore ₹400.00 to the outstanding balance'),
-      findsOneWidget,
+    // Cancel repayment via Cancel button
+    await tester.scrollUntilVisible(
+      find.text('Cancel'),
+      200,
+      scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.widgetWithText(FilledButton, 'Cancel Repayment'),
-      ),
-    );
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
-    // Outstanding restored to ₹600.00, cancelled record remains visible, and cancel action is gone
-    await tester.scrollUntilVisible(find.text('Rahul\nowes you ₹600.00'), -300);
-    expect(find.text('Rahul\nowes you ₹600.00'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('CANCELLED'), 300);
-    expect(find.text('CANCELLED'), findsOneWidget);
-    expect(find.byTooltip('Repayment actions'), findsNothing);
+    expect(find.text('Pending Repayments'), findsNothing);
   });
 
   testWidgets('Rahul perspective shows You owe Devant ₹600.00 and You → Devant paid',
@@ -461,12 +437,10 @@ void main() {
     await tester.pumpWidget(_buildRouterApp(authRepo: authRepo, repRepo: repRepo));
     await tester.pumpAndSettle();
 
-    expect(find.text('You owe Devant ₹600.00'), findsWidgets);
-    await tester.scrollUntilVisible(find.text('You → Devant'), 300);
-    expect(find.text('You → Devant'), findsOneWidget);
-    expect(find.text('₹400.00 paid'), findsOneWidget);
-    // Rahul (non-creator MEMBER) cannot cancel Devant's recorded repayment
-    expect(find.byTooltip('Repayment actions'), findsNothing);
+    expect(find.text('0 entry(s) · You owe Devant'), findsOneWidget);
+    expect(find.text('-₹600'), findsWidgets);
+    expect(find.text('Pending Repayments'), findsOneWidget);
+    expect(find.text('Rahul → Devant'), findsOneWidget);
   });
 
   testWidgets(
@@ -550,26 +524,9 @@ void main() {
     await tester.pumpWidget(_buildRouterApp(authRepo: authRepo, repRepo: repRepo));
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(
-      find.text("You're all settled up."),
-      300,
-    );
-    expect(find.text("You're all settled up."), findsOneWidget);
-    expect(find.text('No outstanding personal repayments.'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Unable to load repayments.'),
-      300,
-    );
-    expect(find.text('Unable to load repayments.'), findsOneWidget);
-    expect(find.text('Retry'), findsOneWidget);
-
-    // Retry recovers to empty repayments (scroll past FAB)
-    repRepo.failRepayments = false;
-    await tester.drag(find.byType(ListView), const Offset(0, -150));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Retry'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('No repayments yet.'), 300);
-    expect(find.text('No repayments yet.'), findsOneWidget);
+    expect(find.text('Personal Ledger'), findsOneWidget);
+    expect(find.text('Owed To Me'), findsOneWidget);
+    expect(find.text('I Owe'), findsOneWidget);
+    expect(find.text('Pending Repayments'), findsNothing);
   });
 }

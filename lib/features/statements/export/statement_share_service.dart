@@ -82,12 +82,38 @@ class StatementShareService {
     }
 
     _isSharing = true;
-    File? tempFile;
     try {
-      final dir = await _tempDirProvider();
+      final baseDir = await _tempDirProvider();
+      final pdfDir = Directory(p.join(baseDir.path, 'flatmaates_pdfs'));
+      if (!await pdfDir.exists()) {
+        await pdfDir.create(recursive: true);
+      } else {
+        // Clean up stale cached PDFs older than 24 hours without deleting active share targets.
+        final cutoff = DateTime.now().subtract(const Duration(hours: 24));
+        await for (final entity in pdfDir.list()) {
+          if (entity is File) {
+            try {
+              final stat = await entity.stat();
+              if (stat.modified.isBefore(cutoff)) {
+                await entity.delete();
+              }
+            } catch (_) {}
+          }
+        }
+      }
+
       final sanitized = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-      tempFile = File(p.join(dir.path, sanitized));
+      final tempFile = File(p.join(pdfDir.path, sanitized));
       await tempFile.writeAsBytes(pdfBytes, flush: true);
+
+      if (!await tempFile.exists() || await tempFile.length() == 0) {
+        return const Failure<void>(
+          UnknownError(
+            userMessage: 'Failed to create PDF file on device.',
+            developerMessage: 'PDF tempFile missing or empty after write',
+          ),
+        );
+      }
 
       final status = await _adapter.shareFile(
         filePath: tempFile.path,
@@ -129,15 +155,6 @@ class StatementShareService {
       );
     } finally {
       _isSharing = false;
-      if (tempFile != null) {
-        try {
-          if (await tempFile.exists()) {
-            await tempFile.delete();
-          }
-        } catch (_) {
-          // Best-effort temp cleanup.
-        }
-      }
     }
   }
 }

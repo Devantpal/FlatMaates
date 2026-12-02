@@ -1,39 +1,51 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../app/router.dart';
 import '../../../core/errors/app_failure.dart';
-import '../../../core/widgets/flatmaates_logo.dart';
+import '../../../core/realtime/flat_realtime_sync.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_radius.dart';
+import '../../../core/theme/app_shadows.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../shared/utils/app_formatters.dart';
+import '../../../shared/widgets/app_avatar.dart';
+import '../../../shared/widgets/app_bottom_nav.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_scaffold.dart';
+import '../../../shared/widgets/app_section_header.dart';
+import '../../../shared/widgets/app_states.dart';
+import '../../../shared/widgets/app_status_chip.dart';
 import '../../auth/presentation/auth_providers.dart';
-import '../../flat/domain/flat_models.dart';
+import '../../expenses/domain/expense_draft_models.dart';
+import '../../expenses/presentation/expense_drafts_providers.dart';
 import '../../flat/presentation/flat_providers.dart';
+import '../../members/domain/membership_models.dart';
+import '../../members/presentation/members_providers.dart';
 import '../../notifications/providers/notifications_providers.dart';
+import '../../settlements/domain/member_outstanding_balance_models.dart';
+import '../../settlements/presentation/member_outstanding_balances_providers.dart';
 import '../domain/flat_dashboard_models.dart';
 import 'flat_dashboard_providers.dart';
 
-enum _DashboardMenuAction {
-  members,
-  presence,
-  balances,
-  settlements,
-  personalLedger,
-  statements,
-  notificationSettings,
-  notificationDetection,
-  invites,
-  allFlats,
-  logout,
-}
-
-/// Primary authenticated home screen for an active flat.
-class FlatDashboardScreen extends ConsumerWidget {
+/// Primary authenticated Home / Overview screen matching Reference Pages 1–3 & 25.
+class FlatDashboardScreen extends ConsumerStatefulWidget {
   const FlatDashboardScreen({
     super.key,
     required this.flatId,
   });
 
   final String flatId;
+
+  @override
+  ConsumerState<FlatDashboardScreen> createState() =>
+      _FlatDashboardScreenState();
+}
+
+class _FlatDashboardScreenState extends ConsumerState<FlatDashboardScreen> {
+  String? _selectedMonthKey;
 
   String _greeting() {
     final hour = DateTime.now().hour;
@@ -55,1303 +67,1274 @@ class FlatDashboardScreen extends ConsumerWidget {
     return 'Something went wrong on the server.\nPlease try again shortly.';
   }
 
-  Future<void> _refresh(WidgetRef ref) async {
-    ref.invalidate(flatDashboardProvider(flatId));
+  Future<void> _refresh() async {
+    ref.invalidate(flatDashboardProvider(widget.flatId));
     ref.invalidate(myFlatsProvider);
     ref.invalidate(unreadNotificationsCountProvider);
-    await ref.read(flatDashboardProvider(flatId).future).catchError((_) {
-      return const FlatDashboardSummary(
-        flatId: '',
-        flatName: '',
-        flatStatus: 'ACTIVE',
-        callerMemberId: '',
-        callerRole: 'MEMBER',
-        activeMembersCount: 0,
-        totalMembersCount: 0,
-        currentMonthExpensePaise: 0,
-        lastMonthExpensePaise: 0,
-        averageMonthlyExpensePaise: 0,
-        completedMonthsCount: 0,
-        monthlySeries: [],
-        sharedBalancePaise: 0,
-        pendingApprovalsCount: 0,
-        pendingSettlementsCount: 0,
-        pendingPersonalRepaymentsCount: 0,
-        finalizedStatementsCount: 0,
-        personalGivenPaise: 0,
-        personalReceivedPaise: 0,
-        personalNetPaise: 0,
-        personalOwedToYouPaise: 0,
-        personalYouOwePaise: 0,
-        recentExpenses: [],
-        recentPersonalActivity: [],
-      );
-    });
-  }
-
-  Future<void> _openFlatSwitcher(
-    BuildContext context,
-    WidgetRef ref,
-    List<Flat> flats,
-  ) async {
-    final activeFlats =
-        flats.where((f) => f.status == FlatStatus.active).toList();
-    if (activeFlats.isEmpty) return;
-
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetCtx) {
-        return SafeArea(
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            children: [
-              Text(
-                'My Flats',
-                style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-              ),
-              const SizedBox(height: 8),
-              ...activeFlats.map((flat) {
-                final isCurrent = flat.id == flatId;
-                return ListTile(
-                  leading: Icon(
-                    isCurrent ? Icons.check_circle : Icons.apartment_outlined,
-                    color: isCurrent
-                        ? Theme.of(sheetCtx).colorScheme.primary
-                        : null,
-                  ),
-                  title: Text(
-                    flat.name,
-                    style: TextStyle(
-                      fontWeight:
-                          isCurrent ? FontWeight.bold : FontWeight.normal,
-                    ),
-                  ),
-                  subtitle: Text(
-                    isCurrent ? 'Current flat' : 'Tap to switch',
-                  ),
-                  onTap: () async {
-                    Navigator.of(sheetCtx).pop();
-                    if (isCurrent) return;
-                    final user = ref.read(authStateStreamProvider).value;
-                    if (user != null) {
-                      await ref
-                          .read(lastSelectedFlatStorageProvider)
-                          .write(user.id, flat.id);
-                    }
-                    ref.invalidate(flatDashboardProvider(flatId));
-                    if (context.mounted) {
-                      context.go('/flats/${flat.id}/dashboard');
-                    }
-                  },
-                );
-              }),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  void _handleMenuAction(
-    BuildContext context,
-    WidgetRef ref,
-    _DashboardMenuAction action,
-  ) {
-    switch (action) {
-      case _DashboardMenuAction.members:
-        context.push('/flats/$flatId/members');
-      case _DashboardMenuAction.presence:
-        context.push('/flats/$flatId/presence');
-      case _DashboardMenuAction.balances:
-        context.push('/flats/$flatId/balances');
-      case _DashboardMenuAction.settlements:
-        context.push('/flats/$flatId/settlements');
-      case _DashboardMenuAction.personalLedger:
-        context.push('/flats/$flatId/personal-ledger');
-      case _DashboardMenuAction.statements:
-        context.push('/flats/$flatId/statements');
-      case _DashboardMenuAction.notificationSettings:
-        context.push('/notifications/settings');
-      case _DashboardMenuAction.notificationDetection:
-        context.push('/detection/settings');
-      case _DashboardMenuAction.invites:
-        context.push('/flats/$flatId/invite');
-      case _DashboardMenuAction.allFlats:
-        context.push(AppRoutes.flats);
-      case _DashboardMenuAction.logout:
-        ref.read(authControllerProvider.notifier).signOut();
-    }
+    ref.invalidate(flatMembersProvider(widget.flatId));
+    ref.invalidate(flatExpenseDraftsProvider(widget.flatId));
+    ref.invalidate(outstandingBalancesForFlatProvider(widget.flatId));
+    await ref
+        .read(flatDashboardProvider(widget.flatId).future)
+        .catchError((_) => const FlatDashboardSummary(
+              flatId: '',
+              flatName: '',
+              flatStatus: 'ACTIVE',
+              callerMemberId: '',
+              callerRole: 'MEMBER',
+              activeMembersCount: 0,
+              totalMembersCount: 0,
+              currentMonthExpensePaise: 0,
+              lastMonthExpensePaise: 0,
+              averageMonthlyExpensePaise: 0,
+              completedMonthsCount: 0,
+              monthlySeries: [],
+              sharedBalancePaise: 0,
+              pendingApprovalsCount: 0,
+              pendingSettlementsCount: 0,
+              pendingPersonalRepaymentsCount: 0,
+              finalizedStatementsCount: 0,
+              personalGivenPaise: 0,
+              personalReceivedPaise: 0,
+              personalNetPaise: 0,
+              personalOwedToYouPaise: 0,
+              personalYouOwePaise: 0,
+              recentExpenses: [],
+              recentPersonalActivity: [],
+            ));
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final dashAsync = ref.watch(flatDashboardProvider(flatId));
-    final flatsAsync = ref.watch(myFlatsProvider);
-    final unreadCount = ref.watch(unreadNotificationsCountProvider);
-    final user = ref.watch(authStateStreamProvider).value;
-    final flats = flatsAsync.value ?? const <Flat>[];
-    final canSwitchFlat =
-        flats.where((f) => f.status == FlatStatus.active).length > 1;
-    final summary = dashAsync.value;
-    final flatTitle = summary?.flatName ??
-        flats.where((f) => f.id == flatId).firstOrNull?.name ??
-        'FlatMaates';
+  Widget build(BuildContext context) {
+    ref.watch(flatRealtimeSyncProvider(widget.flatId));
 
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 12,
-        title: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: canSwitchFlat
-              ? () => _openFlatSwitcher(context, ref, flats)
-              : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+    final summaryAsync = ref.watch(flatDashboardProvider(widget.flatId));
+    final user = ref.watch(authStateStreamProvider).value;
+    final members =
+        ref.watch(flatMembersProvider(widget.flatId)).value ?? const <FlatMember>[];
+    final drafts =
+        ref.watch(flatExpenseDraftsProvider(widget.flatId)).value ??
+            const <ExpenseDraft>[];
+    final balancesAsync =
+        ref.watch(outstandingBalancesForFlatProvider(widget.flatId));
+    final memberBalances =
+        balancesAsync.value ?? const <MemberOutstandingBalance>[];
+
+    final flatName = summaryAsync.value?.flatName ?? 'Koramangala 4B';
+    final rawFullName = user?.fullName;
+    final firstName = (rawFullName != null && rawFullName.isNotEmpty
+            ? rawFullName
+            : 'Rahul')
+        .split(' ')
+        .first;
+
+    return AppScaffold(
+      flatId: widget.flatId,
+      flatName: flatName,
+      userName: firstName,
+      currentTab: AppNavTab.home,
+      body: summaryAsync.when(
+        loading: () => const AppLoadingState(itemCount: 4),
+        error: (err, _) => AppErrorState(
+          message: _friendlyError(err),
+          onRetry: _refresh,
+        ),
+        data: (summary) {
+          final monthOptions = _buildMonthOptions(summary);
+          final activeMonth = _selectedMonthKey ?? monthOptions.first;
+          final pendingDrafts = drafts
+              .where((d) =>
+                  d.status == ExpenseDraftStatus.reviewRequired ||
+                  d.status == ExpenseDraftStatus.draft ||
+                  d.status == ExpenseDraftStatus.edited)
+              .toList();
+
+          return RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.pageHorizontal,
+                14,
+                AppSpacing.pageHorizontal,
+                24,
+              ),
               children: [
-                const FlatMaatesLogo(size: 28),
-                const SizedBox(width: 10),
-                Flexible(
-                  child: Text(
-                    flatTitle,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                if (summary.isFromCache) ...[
+                  const InfoBannerCard(
+                    title: 'Offline Cached View',
+                    description:
+                        'Showing last synced flat data. Pull down to refresh.',
+                    icon: Icons.cloud_off_outlined,
+                    iconColor: AppColors.warning,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                // Greeting + Overview + Month Selector
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${_greeting()}, $firstName',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.textMutedOf(context),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${summary.flatName} Overview',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.3,
+                              color: AppColors.textPrimaryOf(context),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _MonthDropdownPill(
+                      value: activeMonth,
+                      options: monthOptions,
+                      onChanged: (val) => setState(() => _selectedMonthKey = val),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                // Hero Financial Card
+                _HeroBalanceCard(
+                  summary: summary,
+                  onStatement: () =>
+                      context.push('/flats/${widget.flatId}/statements'),
+                  onPay: () =>
+                      context.push('/flats/${widget.flatId}/settlements/new'),
+                  onRequest: () =>
+                      context.push('/flats/${widget.flatId}/settlements'),
+                ),
+                const SizedBox(height: 14),
+
+                // 4x2 Quick Action Grid
+                _QuickActionGrid(
+                  flatId: widget.flatId,
+                  pendingApprovalsCount: summary.pendingApprovalsCount,
+                ),
+                const SizedBox(height: 16),
+
+                // Flatmate Shared Balances
+                AppSectionHeader(
+                  title: 'Flatmate Shared Balances',
+                  actionLabel: 'Settle up →',
+                  onAction: () =>
+                      context.push('/flats/${widget.flatId}/settlements'),
+                ),
+                const SizedBox(height: 10),
+                _FlatmateBalancesStrip(
+                  summary: summary,
+                  members: members,
+                  balances: memberBalances,
+                  onMemberTap: (memberId) => context.push(
+                    '/flats/${widget.flatId}/members/$memberId',
                   ),
                 ),
-                if (canSwitchFlat) ...[
-                  const SizedBox(width: 4),
-                  const Icon(Icons.arrow_drop_down, size: 22),
+                const SizedBox(height: 14),
+
+                // Personal Ledger (Separate)
+                AppCard(
+                  onTap: () =>
+                      context.go('/flats/${widget.flatId}/personal-ledger'),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: const BoxDecoration(
+                          color: AppColors.successSurface,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.handshake_outlined,
+                          size: 18,
+                          color: AppColors.success,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Personal Ledger (Separate)',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimaryOf(context),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Direct loans & repayments with flatmates',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.textMutedOf(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            AppFormatters.inrPaise(
+                              summary.personalNetPaise,
+                              showPlus: true,
+                            ),
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: summary.personalNetPaise > 0
+                                  ? AppColors.success
+                                  : summary.personalNetPaise < 0
+                                      ? AppColors.error
+                                      : AppColors.textPrimaryOf(context),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          const Text(
+                            'Open →',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.accent,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // Awaiting Approval Queue Preview
+                if (pendingDrafts.isNotEmpty ||
+                    summary.pendingApprovalsCount > 0) ...[
+                  AppCard(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      children: [
+                        AppSectionHeader(
+                          title:
+                              'Awaiting Approval (${pendingDrafts.isNotEmpty ? pendingDrafts.length : summary.pendingApprovalsCount})',
+                          actionLabel: 'Review Queue',
+                          onAction: () =>
+                              context.push('/flats/${widget.flatId}/approvals'),
+                        ),
+                        if (pendingDrafts.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          ...pendingDrafts.take(3).indexed.map((entry) {
+                            final idx = entry.$1;
+                            final draft = entry.$2;
+                            final payerName = _resolveMemberName(
+                              draft.payerMemberId ?? draft.createdBy,
+                              members,
+                            );
+                            final statusKind =
+                                draft.status == ExpenseDraftStatus.edited
+                                    ? AppStatusKind.partial
+                                    : AppStatusKind.pending;
+                            final statusLabel =
+                                draft.status == ExpenseDraftStatus.edited
+                                    ? 'Partial'
+                                    : 'Pending';
+                            return Column(
+                              children: [
+                                if (idx > 0) const Divider(height: 16),
+                                InkWell(
+                                  onTap: () => context.push(
+                                    '/flats/${widget.flatId}/approvals',
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      AppAvatar(name: payerName, size: 34),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              draft.description,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w600,
+                                                color: AppColors.textPrimaryOf(
+                                                    context),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '$payerName · ${AppFormatters.isoDate(draft.occurredAt)}',
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                color: AppColors.textMutedOf(
+                                                    context),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          Text(
+                                            AppFormatters.inr(draft.amount),
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.textPrimaryOf(
+                                                  context),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          AppStatusText(
+                                            label: statusLabel,
+                                            kind: statusKind,
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Icon(
+                                        Icons.chevron_right,
+                                        size: 16,
+                                        color: AppColors.textHint,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            );
+                          }),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                 ],
+
+                // 2-Column Summary Cards (Settled This Cycle & Upcoming Bill)
+                Row(
+                  children: [
+                    Expanded(
+                      child: AppCard(
+                        onTap: () => context
+                            .push('/flats/${widget.flatId}/settlements'),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Settled This Cycle',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textMutedOf(context),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              AppFormatters.inrPaise(
+                                summary.callerPaidThisMonthPaise > 0
+                                    ? summary.callerPaidThisMonthPaise
+                                    : 0,
+                              ),
+                              style: const TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.success,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Verified transfers',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.textMutedOf(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: AppCard(
+                        onTap: () =>
+                            context.push('/flats/${widget.flatId}/utilities'),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              summary.dueBillsPreview.isNotEmpty
+                                  ? 'Upcoming ${summary.dueBillsPreview.first.name}'
+                                  : 'Upcoming Bills',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textMutedOf(context),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              summary.dueBillsPreview.isNotEmpty
+                                  ? AppFormatters.inrPaise(summary
+                                      .dueBillsPreview.first.expectedAmountPaise)
+                                  : '₹0',
+                              style: const TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.warning,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              summary.dueBillsPreview.isNotEmpty
+                                  ? '${summary.dueBillsPreview.first.status} · Tap to pay'
+                                  : '${summary.pendingBillsCount} pending',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.textMutedOf(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                // 4-Month Flat Spend + Category Bars
+                _FourMonthSpendCard(
+                  summary: summary,
+                  onAnalytics: () =>
+                      context.push('/flats/${widget.flatId}/analytics'),
+                ),
+                const SizedBox(height: 14),
+
+                // Recent Shared Activity
+                AppCard(
+                  child: Column(
+                    children: [
+                      AppSectionHeader(
+                        title: 'Recent Shared Activity',
+                        actionLabel: 'All →',
+                        onAction: () => context
+                            .go('/flats/${widget.flatId}/shared-ledger'),
+                      ),
+                      const SizedBox(height: 10),
+                      if (summary.recentExpenses.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Text(
+                            'No recent shared expenses yet.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.textMutedOf(context),
+                            ),
+                          ),
+                        )
+                      else
+                        ...summary.recentExpenses.take(4).indexed.map((entry) {
+                          final idx = entry.$1;
+                          final exp = entry.$2;
+                          return Column(
+                            children: [
+                              if (idx > 0) const Divider(height: 16),
+                              InkWell(
+                                onTap: () => context.go(
+                                    '/flats/${widget.flatId}/shared-ledger'),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 34,
+                                      height: 34,
+                                      decoration: BoxDecoration(
+                                        color:
+                                            AppColors.surfaceVariantOf(context),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Icon(
+                                        Icons.account_balance_wallet_outlined,
+                                        size: 17,
+                                        color: AppColors.textSecondaryOf(
+                                            context),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            exp.description,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.textPrimaryOf(
+                                                  context),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '${exp.payerName} · ${_formatCategory(exp.category)}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: AppColors.textMutedOf(
+                                                  context),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
+                                        Text(
+                                          AppFormatters.inrPaise(
+                                              exp.amountPaise),
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.textPrimaryOf(
+                                                context),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        const AppStatusText(
+                                          label: 'Approved',
+                                          kind: AppStatusKind.approved,
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(width: 4),
+                                    const Icon(
+                                      Icons.chevron_right,
+                                      size: 16,
+                                      color: AppColors.textHint,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          );
+                        }),
+                    ],
+                  ),
+                ),
               ],
             ),
+          );
+        },
+      ),
+    );
+  }
+
+  List<String> _buildMonthOptions(FlatDashboardSummary summary) {
+    final now = DateTime.now();
+    final currentKey =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}';
+    final keys = <String>{
+      ...summary.monthlySeries.map((e) => e.monthKey),
+      currentKey,
+    }.toList()
+      ..sort((a, b) => b.compareTo(a));
+    return keys;
+  }
+
+  String _resolveMemberName(String id, List<FlatMember> members) {
+    for (final m in members) {
+      if (m.id == id || m.userId == id) return m.fullName.split(' ').first;
+    }
+    return 'Flatmate';
+  }
+
+  String _formatCategory(String raw) {
+    if (raw.isEmpty) return 'Other';
+    final lower = raw.toLowerCase();
+    if (lower == 'wifi') return 'Wi-Fi';
+    return '${lower[0].toUpperCase()}${lower.substring(1)}';
+  }
+}
+
+class _MonthDropdownPill extends StatelessWidget {
+  const _MonthDropdownPill({
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  });
+
+  final String value;
+  final List<String> options;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 32,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceOf(context),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.borderOf(context)),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: options.contains(value) ? value : options.first,
+          isDense: true,
+          icon: Icon(
+            Icons.keyboard_arrow_down,
+            size: 16,
+            color: AppColors.textSecondaryOf(context),
           ),
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textPrimaryOf(context),
+          ),
+          items: options
+              .map(
+                (k) => DropdownMenuItem(
+                  value: k,
+                  child: Text(AppFormatters.monthLabel(k)),
+                ),
+              )
+              .toList(),
+          onChanged: (val) {
+            if (val != null) onChanged(val);
+          },
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Notifications',
-            onPressed: () => context.push(AppRoutes.notifications),
-            icon: Badge(
-              isLabelVisible: unreadCount > 0,
-              label: Text('$unreadCount'),
-              child: const Icon(Icons.notifications_outlined),
-            ),
-          ),
-          PopupMenuButton<_DashboardMenuAction>(
-            tooltip: 'More',
-            icon: const Icon(Icons.more_vert),
-            onSelected: (action) => _handleMenuAction(context, ref, action),
-            itemBuilder: (ctx) => [
-              const PopupMenuItem(
-                value: _DashboardMenuAction.members,
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(Icons.group_outlined),
-                  title: Text('Members'),
-                ),
-              ),
-              const PopupMenuItem(
-                value: _DashboardMenuAction.presence,
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(Icons.event_available_outlined),
-                  title: Text('Presence'),
-                ),
-              ),
-              const PopupMenuItem(
-                value: _DashboardMenuAction.balances,
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(Icons.account_balance_wallet_outlined),
-                  title: Text('Balances'),
-                ),
-              ),
-              const PopupMenuItem(
-                value: _DashboardMenuAction.settlements,
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(Icons.swap_horiz_outlined),
-                  title: Text('Settlements'),
-                ),
-              ),
-              const PopupMenuItem(
-                value: _DashboardMenuAction.personalLedger,
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(Icons.person_outline),
-                  title: Text('Personal Ledger'),
-                ),
-              ),
-              const PopupMenuItem(
-                value: _DashboardMenuAction.statements,
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(Icons.receipt_long_outlined),
-                  title: Text('Monthly Statements'),
-                ),
-              ),
-              const PopupMenuDivider(),
-              const PopupMenuItem(
-                value: _DashboardMenuAction.notificationSettings,
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(Icons.tune_outlined),
-                  title: Text('Notification Settings'),
-                ),
-              ),
-              const PopupMenuItem(
-                value: _DashboardMenuAction.notificationDetection,
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(Icons.notifications_active_outlined),
-                  title: Text('Notification Detection'),
-                ),
-              ),
-              if (summary?.canManageFlat ?? false)
-                const PopupMenuItem(
-                  value: _DashboardMenuAction.invites,
-                  child: ListTile(
-                    dense: true,
-                    leading: Icon(Icons.person_add_outlined),
-                    title: Text('Invite Flatmates'),
+      ),
+    );
+  }
+}
+
+class _HeroBalanceCard extends StatelessWidget {
+  const _HeroBalanceCard({
+    required this.summary,
+    required this.onStatement,
+    required this.onPay,
+    required this.onRequest,
+  });
+
+  final FlatDashboardSummary summary;
+  final VoidCallback onStatement;
+  final VoidCallback onPay;
+  final VoidCallback onRequest;
+
+  @override
+  Widget build(BuildContext context) {
+    final bal = summary.sharedBalancePaise;
+    final statusSub = bal > 0
+        ? 'Others owe you ${AppFormatters.inrPaise(bal)}'
+        : bal < 0
+            ? 'You owe flatmates ${AppFormatters.inrPaise(bal.abs())}'
+            : 'Others owe you ₹0';
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: AppColors.primary,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: AppShadows.heroCard,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Your Net Shared Balance',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.white70,
                   ),
                 ),
-              const PopupMenuItem(
-                value: _DashboardMenuAction.allFlats,
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(Icons.apartment_outlined),
-                  title: Text('All Flats'),
+              ),
+              Material(
+                color: AppColors.primaryLight,
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  onTap: onStatement,
+                  borderRadius: BorderRadius.circular(10),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    child: Text(
+                      'Statement',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              const PopupMenuDivider(),
-              const PopupMenuItem(
-                value: _DashboardMenuAction.logout,
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(Icons.logout),
-                  title: Text('Logout'),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            AppFormatters.inrPaise(bal, showPlus: true),
+            style: const TextStyle(
+              fontSize: 30,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.5,
+              color: Colors.white,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            statusSub,
+            style: const TextStyle(
+              fontSize: 12,
+              color: Colors.white70,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Divider(
+            height: 1,
+            color: Colors.white.withValues(alpha: 0.14),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              _HeroStat(
+                label: 'Flat Spend',
+                value: AppFormatters.inrPaise(summary.currentMonthExpensePaise),
+              ),
+              _HeroStat(
+                label: 'You Paid',
+                value: AppFormatters.inrPaise(summary.callerPaidThisMonthPaise),
+              ),
+              _HeroStat(
+                label: 'Prev. Carry',
+                value: AppFormatters.inrPaise(
+                  summary.callerPaidThisMonthPaise -
+                      summary.callerShareThisMonthPaise,
+                  showPlus: true,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 40,
+                  child: Material(
+                    color: Colors.white,
+                    borderRadius: AppRadius.button,
+                    child: InkWell(
+                      onTap: onPay,
+                      borderRadius: AppRadius.button,
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.send_outlined,
+                              size: 16, color: AppColors.primary),
+                          SizedBox(width: 6),
+                          Text(
+                            'Pay Flatmate',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: SizedBox(
+                  height: 40,
+                  child: Material(
+                    color: AppColors.primaryLight,
+                    borderRadius: AppRadius.button,
+                    child: InkWell(
+                      onTap: onRequest,
+                      borderRadius: AppRadius.button,
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.north_east, size: 16, color: Colors.white),
+                          SizedBox(width: 6),
+                          Text(
+                            'Request',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ],
           ),
         ],
       ),
-      body: dashAsync.when(
-        loading: () => const _DashboardLoadingSkeleton(),
-        error: (err, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.cloud_off_outlined, size: 52),
-                const SizedBox(height: 16),
-                Text(
-                  _friendlyError(err),
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyLarge,
-                ),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: () =>
-                      ref.invalidate(flatDashboardProvider(flatId)),
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Retry'),
-                ),
-              ],
+    );
+  }
+}
+
+class _HeroStat extends StatelessWidget {
+  const _HeroStat({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11,
+              color: Colors.white60,
             ),
           ),
-        ),
-        data: (data) => RefreshIndicator(
-          onRefresh: () => _refresh(ref),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-            children: [
-              if (data.isFromCache) ...[
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.secondaryContainer,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.offline_bolt_outlined,
-                        color:
-                            Theme.of(context).colorScheme.onSecondaryContainer,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Updated from cached data • Offline mode',
-                          style: TextStyle(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSecondaryContainer,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              _DashboardHeader(
-                greeting: _greeting(),
-                userName: user?.fullName,
-                summary: data,
-              ),
-              const SizedBox(height: 16),
-              _ThisMonthHeroCard(flatId: flatId, summary: data),
-              const SizedBox(height: 12),
-              _SecondaryMetricsGrid(flatId: flatId, summary: data),
-              const SizedBox(height: 16),
-              _ActiveMembersCard(flatId: flatId, summary: data),
-              const SizedBox(height: 16),
-              _SharedPositionCard(flatId: flatId, summary: data),
-              const SizedBox(height: 16),
-              _PersonalSummaryCard(flatId: flatId, summary: data),
-              const SizedBox(height: 20),
-              _NeedsAttentionSection(flatId: flatId, summary: data),
-              const SizedBox(height: 20),
-              _QuickActionsSection(flatId: flatId, summary: data),
-              const SizedBox(height: 20),
-              _MonthlyOverviewCard(summary: data),
-              const SizedBox(height: 20),
-              _RecentExpensesSection(flatId: flatId, summary: data),
-              const SizedBox(height: 20),
-              _RecentPersonalActivitySection(flatId: flatId, summary: data),
-            ],
+          const SizedBox(height: 3),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
 }
 
-class _DashboardHeader extends StatelessWidget {
-  const _DashboardHeader({
-    required this.greeting,
-    required this.userName,
-    required this.summary,
-  });
-
-  final String greeting;
-  final String? userName;
-  final FlatDashboardSummary summary;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final displayName = (userName != null && userName!.trim().isNotEmpty)
-        ? userName!.trim()
-        : 'Flatmate';
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '$greeting, $displayName',
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              '${summary.flatName} • ${summary.activeMembersCount} active members',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            Chip(
-              visualDensity: VisualDensity.compact,
-              label: Text(summary.callerRole),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _ThisMonthHeroCard extends StatelessWidget {
-  const _ThisMonthHeroCard({
+class _QuickActionGrid extends StatelessWidget {
+  const _QuickActionGrid({
     required this.flatId,
-    required this.summary,
+    required this.pendingApprovalsCount,
   });
 
   final String flatId;
-  final FlatDashboardSummary summary;
+  final int pendingApprovalsCount;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final pct = summary.monthOverMonthChangePercent;
-    String comparisonText;
-    if (pct == null) {
-      comparisonText = 'No previous month history';
-    } else if (pct.abs() < 0.05) {
-      comparisonText = 'Same as last month';
-    } else {
-      comparisonText =
-          '${pct > 0 ? '↑' : '↓'} ${pct.abs().toStringAsFixed(1)}% vs last month';
-    }
-
-    return Card(
-      margin: EdgeInsets.zero,
-      color: theme.colorScheme.primaryContainer.withValues(alpha: 0.55),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => context.push('/flats/$flatId/balances'),
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'This Month',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: theme.colorScheme.onPrimaryContainer,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                _formatInr(summary.currentMonthExpensePaise),
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: theme.colorScheme.onPrimaryContainer,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                comparisonText,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onPrimaryContainer,
-                ),
-              ),
-            ],
-          ),
-        ),
+    final actions = [
+      (
+        icon: Icons.add,
+        label: 'Add Split',
+        onTap: () => context.push('/flats/$flatId/expenses/new'),
       ),
-    );
-  }
-}
-
-class _SecondaryMetricsGrid extends StatelessWidget {
-  const _SecondaryMetricsGrid({
-    required this.flatId,
-    required this.summary,
-  });
-
-  final String flatId;
-  final FlatDashboardSummary summary;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final hasApprovals = summary.pendingApprovalsCount > 0;
-
-    final cards = [
-      _MetricCard(
-        icon: Icons.history_outlined,
-        label: 'Last Month',
-        value: _formatInr(summary.lastMonthExpensePaise),
-        subtitle: 'View statements',
+      (
+        icon: Icons.handshake_outlined,
+        label: 'Personal',
+        onTap: () => context.go('/flats/$flatId/personal-ledger'),
+      ),
+      (
+        icon: Icons.receipt_long_outlined,
+        label: 'Bills',
+        onTap: () => context.push('/flats/$flatId/utilities'),
+      ),
+      (
+        icon: Icons.check_box_outlined,
+        label: pendingApprovalsCount > 0
+            ? 'Approvals ($pendingApprovalsCount)'
+            : 'Approvals',
+        onTap: () => context.push('/flats/$flatId/approvals'),
+      ),
+      (
+        icon: Icons.inbox_outlined,
+        label: 'Detect',
+        onTap: () => context.push('/detection/candidates?flatId=$flatId'),
+      ),
+      (
+        icon: Icons.group_outlined,
+        label: 'Members',
+        onTap: () => context.push('/flats/$flatId/members'),
+      ),
+      (
+        icon: Icons.description_outlined,
+        label: 'Reports',
         onTap: () => context.push('/flats/$flatId/statements'),
       ),
-      _MetricCard(
-        icon: Icons.insights_outlined,
-        label: 'Average Monthly Expense',
-        value: _formatInr(summary.averageMonthlyExpensePaise),
-        subtitle: summary.completedMonthsCount > 0
-            ? 'Completed months (${summary.completedMonthsCount})'
-            : 'Completed historical months',
-        onTap: () => context.push('/flats/$flatId/statements'),
-      ),
-      _MetricCard(
-        icon: hasApprovals
-            ? Icons.pending_actions_outlined
-            : Icons.check_circle_outline,
-        label: 'Pending Approvals',
-        value: '${summary.pendingApprovalsCount}',
-        subtitle: hasApprovals
-            ? '${summary.pendingApprovalsCount} waiting for review'
-            : 'All caught up',
-        cardColor: hasApprovals
-            ? theme.colorScheme.tertiaryContainer.withValues(alpha: 0.65)
-            : null,
-        onTap: () => context.push('/detection/candidates'),
+      (
+        icon: Icons.bar_chart,
+        label: 'Analytics',
+        onTap: () => context.push('/flats/$flatId/analytics'),
       ),
     ];
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columns = constraints.maxWidth >= 680 ? 3 : 2;
-        const spacing = 10.0;
-        final itemWidth =
-            (constraints.maxWidth - (spacing * (columns - 1))) / columns;
-
-        return Wrap(
-          spacing: spacing,
-          runSpacing: spacing,
-          children: cards
-              .map(
-                (card) => SizedBox(
-                  width: itemWidth,
-                  child: card,
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: actions.length,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 4,
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
+        childAspectRatio: 1.08,
+      ),
+      itemBuilder: (context, index) {
+        final item = actions[index];
+        return AppCard(
+          onTap: item.onTap,
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(item.icon, size: 19, color: AppColors.accent),
+              const SizedBox(height: 6),
+              Text(
+                item.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.textPrimaryOf(context),
                 ),
-              )
-              .toList(),
+              ),
+            ],
+          ),
         );
       },
     );
   }
 }
 
-class _MetricCard extends StatelessWidget {
-  const _MetricCard({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.subtitle,
-    this.cardColor,
-    this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-  final String subtitle;
-  final Color? cardColor;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      margin: EdgeInsets.zero,
-      color: cardColor,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(icon, size: 18, color: theme.colorScheme.primary),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ActiveMembersCard extends StatelessWidget {
-  const _ActiveMembersCard({
-    required this.flatId,
+class _FlatmateBalancesStrip extends StatelessWidget {
+  const _FlatmateBalancesStrip({
     required this.summary,
+    required this.members,
+    required this.balances,
+    required this.onMemberTap,
   });
 
-  final String flatId;
   final FlatDashboardSummary summary;
+  final List<FlatMember> members;
+  final List<MemberOutstandingBalance> balances;
+  final ValueChanged<String> onMemberTap;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      margin: EdgeInsets.zero,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => context.push('/flats/$flatId/members'),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.group_outlined, color: theme.colorScheme.primary),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Active Members',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    '${summary.activeMembersCount} / ${summary.totalMembersCount}',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  const Icon(Icons.chevron_right),
-                ],
-              ),
-              if (summary.activeMembersPreview.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: summary.activeMembersPreview
-                      .map(
-                        (m) => Chip(
-                          avatar: CircleAvatar(
-                            child: Text(
-                              m.initials,
-                              style: const TextStyle(fontSize: 11),
-                            ),
-                          ),
-                          label: Text(m.fullName),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      )
-                      .toList(),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
+    final balanceMap = <String, int>{
+      for (final b in balances) b.memberId: b.outstandingBalancePaise,
+    };
 
-class _SharedPositionCard extends StatelessWidget {
-  const _SharedPositionCard({
-    required this.flatId,
-    required this.summary,
-  });
+    final items = members.isNotEmpty
+        ? members
+            .map((m) => (
+                  id: m.id,
+                  name: m.fullName.split(' ').first,
+                  avatarUrl: m.avatarUrl,
+                  paise: balanceMap[m.id] ??
+                      (m.id == summary.callerMemberId
+                          ? summary.sharedBalancePaise
+                          : 0),
+                ))
+            .toList()
+        : summary.activeMembersPreview
+            .map((m) => (
+                  id: m.memberId,
+                  name: m.fullName.split(' ').first,
+                  avatarUrl: null as String?,
+                  paise: balanceMap[m.memberId] ??
+                      (m.memberId == summary.callerMemberId
+                          ? summary.sharedBalancePaise
+                          : 0),
+                ))
+            .toList();
 
-  final String flatId;
-  final FlatDashboardSummary summary;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final bal = summary.sharedBalancePaise;
-    final positionText = bal > 0
-        ? 'You are owed ${_formatInr(bal)}'
-        : bal < 0
-            ? 'You owe ${_formatInr(bal.abs())}'
-            : 'Settled';
-
-    return Card(
-      margin: EdgeInsets.zero,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => context.push('/flats/$flatId/balances'),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Icon(
-                Icons.account_balance_wallet_outlined,
-                color: theme.colorScheme.primary,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Shared Flat Finances',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Shared Balance: $positionText',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(Icons.chevron_right),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _NeedsAttentionSection extends StatelessWidget {
-  const _NeedsAttentionSection({
-    required this.flatId,
-    required this.summary,
-  });
-
-  final String flatId;
-  final FlatDashboardSummary summary;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final items = <Widget>[];
-
-    if (summary.pendingApprovalsCount > 0) {
-      items.add(
-        ListTile(
-          leading: const Icon(Icons.pending_actions_outlined),
-          title: Text(
-            '${summary.pendingApprovalsCount} expense(s) awaiting approval',
-          ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.push('/detection/candidates'),
-        ),
-      );
+    if (items.isEmpty) {
+      return const SizedBox.shrink();
     }
-    if (summary.pendingSettlementsCount > 0) {
-      items.add(
-        ListTile(
-          leading: const Icon(Icons.swap_horiz_outlined),
-          title: Text(
-            '${summary.pendingSettlementsCount} settlement(s) pending',
-          ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.push('/flats/$flatId/settlements'),
-        ),
-      );
-    }
-    if (summary.pendingPersonalRepaymentsCount > 0) {
-      items.add(
-        ListTile(
-          leading: const Icon(Icons.person_outline),
-          title: Text(
-            '${summary.pendingPersonalRepaymentsCount} personal repayment(s) outstanding',
-          ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.push('/flats/$flatId/personal-ledger'),
-        ),
-      );
-    }
-    if (summary.finalizedStatementsCount > 0) {
-      items.add(
-        ListTile(
-          leading: const Icon(Icons.receipt_long_outlined),
-          title: const Text('Monthly statement ready'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.push('/flats/$flatId/statements'),
-        ),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Needs Your Attention',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Card(
-          margin: EdgeInsets.zero,
-          child: items.isEmpty
-              ? const ListTile(
-                  leading: Icon(Icons.check_circle_outline),
-                  title: Text('Everything is up to date'),
-                  subtitle: Text('No pending approvals or settlements.'),
-                )
-              : Column(children: items),
-        ),
-      ],
-    );
-  }
-}
-
-class _PersonalSummaryCard extends StatelessWidget {
-  const _PersonalSummaryCard({
-    required this.flatId,
-    required this.summary,
-  });
-
-  final String flatId;
-  final FlatDashboardSummary summary;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final netPrefix = summary.personalNetPaise > 0
-        ? '+'
-        : summary.personalNetPaise < 0
-            ? '-'
-            : '';
-
-    return Card(
-      margin: EdgeInsets.zero,
-      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => context.push('/flats/$flatId/personal-ledger'),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.person_outline, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Personal Ledger (Separate from Shared)',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  const Icon(Icons.chevron_right),
-                ],
-              ),
-              const SizedBox(height: 12),
-              _SummaryRow(
-                label: 'You are owed',
-                value: _formatInr(summary.personalOwedToYouPaise),
-              ),
-              const SizedBox(height: 6),
-              _SummaryRow(
-                label: 'You owe',
-                value: _formatInr(summary.personalYouOwePaise),
-              ),
-              const Divider(height: 18),
-              _SummaryRow(
-                label: 'Net personal position',
-                value: '$netPrefix${_formatInr(summary.personalNetPaise.abs())}',
-                bold: true,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SummaryRow extends StatelessWidget {
-  const _SummaryRow({
-    required this.label,
-    required this.value,
-    this.bold = false,
-  });
-
-  final String label;
-  final String value;
-  final bool bold;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = bold
-        ? Theme.of(context)
-            .textTheme
-            .bodyLarge
-            ?.copyWith(fontWeight: FontWeight.bold)
-        : Theme.of(context).textTheme.bodyMedium;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(label, style: style),
-        Text(value, style: style),
-      ],
-    );
-  }
-}
-
-class _QuickActionsSection extends StatelessWidget {
-  const _QuickActionsSection({
-    required this.flatId,
-    required this.summary,
-  });
-
-  final String flatId;
-  final FlatDashboardSummary summary;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Quick Actions',
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            FilledButton.icon(
-              onPressed: () => context.push('/flats/$flatId/settlements/new'),
-              icon: const Icon(Icons.swap_horiz),
-              label: const Text('Settle'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () =>
-                  context.push('/flats/$flatId/personal-ledger/new'),
-              icon: const Icon(Icons.person_add_alt_1_outlined),
-              label: const Text('Personal Transaction'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => context.push('/flats/$flatId/balances'),
-              icon: const Icon(Icons.account_balance_wallet_outlined),
-              label: const Text('Balances'),
-            ),
-            if (summary.canManageFlat)
-              OutlinedButton.icon(
-                onPressed: () => context.push('/flats/$flatId/invite'),
-                icon: const Icon(Icons.group_add_outlined),
-                label: const Text('Invite Flatmate'),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _MonthlyOverviewCard extends StatelessWidget {
-  const _MonthlyOverviewCard({required this.summary});
-
-  final FlatDashboardSummary summary;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final series = summary.monthlySeries;
-
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Monthly Expenses',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 12),
-            if (series.isEmpty)
-              Text(
-                'No expense history yet\nYour monthly spending trend will appear here.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              )
-            else
-              _MonthlyBarChart(series: series),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MonthlyBarChart extends StatelessWidget {
-  const _MonthlyBarChart({required this.series});
-
-  final List<DashboardMonthlyPoint> series;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final maxPaise = series.fold<int>(
-      1,
-      (prev, item) => item.totalPaise > prev ? item.totalPaise : prev,
-    );
 
     return SizedBox(
-      height: 140,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: series.map((point) {
-          final ratio = point.totalPaise <= 0
-              ? 0.04
-              : (point.totalPaise / maxPaise).clamp(0.08, 1.0);
-          final label = point.monthKey.length >= 7
-              ? point.monthKey.substring(2, 7)
-              : point.monthKey;
-          return Expanded(
-            child: Semantics(
-              label: '${point.monthKey}: ${_formatInr(point.totalPaise)}',
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    Text(
-                      _formatCompactInr(point.totalPaise),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall,
+      height: 112,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: items.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 10),
+        itemBuilder: (context, index) {
+          final item = items[index];
+          final color = item.paise > 0
+              ? AppColors.success
+              : item.paise < 0
+                  ? AppColors.error
+                  : AppColors.textMutedOf(context);
+          return SizedBox(
+            width: 112,
+            child: AppCard(
+              onTap: () => onMemberTap(item.id),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  AppAvatar(
+                    name: item.name,
+                    avatarUrl: item.avatarUrl,
+                    size: 38,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    item.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimaryOf(context),
                     ),
-                    const SizedBox(height: 4),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.bottomCenter,
-                        child: FractionallySizedBox(
-                          heightFactor: ratio,
-                          widthFactor: series.length == 1 ? 0.25 : 0.65,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.primary,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                          ),
-                        ),
-                      ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    AppFormatters.inrPaise(item.paise, showPlus: true),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: color,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      label,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           );
-        }).toList(),
+        },
       ),
     );
   }
 }
 
-class _RecentExpensesSection extends StatelessWidget {
-  const _RecentExpensesSection({
-    required this.flatId,
+class _FourMonthSpendCard extends StatelessWidget {
+  const _FourMonthSpendCard({
     required this.summary,
+    required this.onAnalytics,
   });
 
-  final String flatId;
   final FlatDashboardSummary summary;
+  final VoidCallback onAnalytics;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Recent Shared Transactions',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.bold,
+    final series = summary.monthlySeries.length > 4
+        ? summary.monthlySeries.sublist(summary.monthlySeries.length - 4)
+        : summary.monthlySeries;
+
+    final maxPaise = series.isEmpty
+        ? 1
+        : math.max(1, series.map((e) => e.totalPaise).reduce(math.max));
+
+    // Aggregate recent expenses by category for compact progress bars
+    final catTotals = <String, int>{};
+    for (final e in summary.recentExpenses) {
+      catTotals[e.category] = (catTotals[e.category] ?? 0) + e.amountPaise;
+    }
+    final sortedCats = catTotals.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final totalCatPaise = math.max(
+      1,
+      summary.currentMonthExpensePaise > 0
+          ? summary.currentMonthExpensePaise
+          : sortedCats.fold<int>(0, (s, e) => s + e.value),
+    );
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AppSectionHeader(
+            title: '4-Month Flat Spend',
+            actionLabel: 'Analytics →',
+            onAction: onAnalytics,
           ),
-        ),
-        const SizedBox(height: 8),
-        Card(
-          margin: EdgeInsets.zero,
-          child: summary.recentExpenses.isEmpty
-              ? const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'No expenses yet',
-                        style: TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Start recording shared expenses to see your financial overview here.',
-                      ),
-                    ],
+          const SizedBox(height: 14),
+          if (series.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                'Monthly spend chart will populate as expenses are added.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textMutedOf(context),
+                ),
+              ),
+            )
+          else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: series.indexed.map((entry) {
+                final isLast = entry.$1 == series.length - 1;
+                final pt = entry.$2;
+                final ratio = (pt.totalPaise / maxPaise).clamp(0.12, 1.0);
+                final barHeight = 76.0 * ratio;
+                return Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          AppFormatters.inrPaise(pt.totalPaise),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: AppColors.textMutedOf(context),
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Container(
+                          height: barHeight,
+                          width: 44,
+                          decoration: BoxDecoration(
+                            color: isLast
+                                ? AppColors.chartActiveBar
+                                : AppColors.chartInactiveBar,
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(8),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          AppFormatters.shortMonth(pt.monthKey),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight:
+                                isLast ? FontWeight.w700 : FontWeight.w500,
+                            color: AppColors.textSecondaryOf(context),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                )
-              : Column(
-                  children: summary.recentExpenses
-                      .map(
-                        (e) => ListTile(
-                          leading: const Icon(Icons.receipt_outlined),
-                          title: Text(e.description),
-                          subtitle: Text('Paid by ${e.payerName}'),
-                          trailing: Text(
-                            _formatInr(e.amountPaise),
-                            style: const TextStyle(fontWeight: FontWeight.bold),
+                );
+              }).toList(),
+            ),
+          if (sortedCats.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+            ...sortedCats.take(3).map((e) {
+              final ratio = (e.value / totalCatPaise).clamp(0.03, 1.0);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          _prettyCat(e.key),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.textPrimaryOf(context),
                           ),
-                          onTap: () => context.push('/flats/$flatId/balances'),
                         ),
-                      )
-                      .toList(),
-                ),
-        ),
-      ],
-    );
-  }
-}
-
-class _RecentPersonalActivitySection extends StatelessWidget {
-  const _RecentPersonalActivitySection({
-    required this.flatId,
-    required this.summary,
-  });
-
-  final String flatId;
-  final FlatDashboardSummary summary;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Personal Activity',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Card(
-          margin: EdgeInsets.zero,
-          child: summary.recentPersonalActivity.isEmpty
-              ? ListTile(
-                  leading: const Icon(Icons.person_outline),
-                  title: const Text('No personal activity yet'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.push('/flats/$flatId/personal-ledger'),
-                )
-              : Column(
-                  children: summary.recentPersonalActivity
-                      .map(
-                        (p) => ListTile(
-                          leading: Icon(
-                            p.kind == 'REPAYMENT'
-                                ? Icons.check_circle_outline
-                                : Icons.swap_horiz,
+                        Text(
+                          AppFormatters.inrPaise(e.value),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimaryOf(context),
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
-                          title: Text('${p.fromName} → ${p.toName}'),
-                          subtitle: Text(
-                            p.kind == 'REPAYMENT'
-                                ? 'Personal repayment'
-                                : (p.description ?? 'Personal transaction'),
-                          ),
-                          trailing: Text(
-                            _formatInr(p.amountPaise),
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          onTap: () =>
-                              context.push('/flats/$flatId/personal-ledger'),
                         ),
-                      )
-                      .toList(),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: ratio,
+                        minHeight: 5,
+                        backgroundColor: AppColors.surfaceVariantOf(context),
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                          AppColors.success,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-        ),
-      ],
-    );
-  }
-}
-
-class _DashboardLoadingSkeleton extends StatelessWidget {
-  const _DashboardLoadingSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.surfaceContainerHighest;
-    Widget box(double height) => Container(
-          height: height,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(12),
-          ),
-        );
-
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        box(64),
-        const SizedBox(height: 16),
-        box(108),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(child: box(96)),
-            const SizedBox(width: 10),
-            Expanded(child: box(96)),
+              );
+            }),
           ],
-        ),
-        const SizedBox(height: 16),
-        box(84),
-        const SizedBox(height: 16),
-        box(130),
-        const SizedBox(height: 16),
-        box(140),
-      ],
+        ],
+      ),
     );
   }
-}
 
-String _formatInr(int paise) {
-  final sign = paise < 0 ? '-' : '';
-  final abs = paise.abs();
-  final rupees = abs ~/ 100;
-  final rem = abs % 100;
-  return '$sign₹$rupees.${rem.toString().padLeft(2, '0')}';
-}
-
-String _formatCompactInr(int paise) {
-  final rupees = paise ~/ 100;
-  if (rupees >= 1000) {
-    return '₹${(rupees / 1000).toStringAsFixed(1)}k';
+  String _prettyCat(String raw) {
+    switch (raw.toUpperCase()) {
+      case 'RENT':
+        return 'Rent';
+      case 'GROCERIES':
+        return 'Groceries';
+      case 'FOOD':
+        return 'Food and Ordering';
+      case 'WIFI':
+        return 'Wi-Fi';
+      case 'ELECTRICITY':
+        return 'Electricity';
+      default:
+        if (raw.isEmpty) return 'Other';
+        final lower = raw.toLowerCase();
+        return '${lower[0].toUpperCase()}${lower.substring(1)}';
+    }
   }
-  return '₹$rupees';
 }

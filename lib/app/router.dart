@@ -3,31 +3,48 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/widgets/flatmaates_logo.dart';
+import '../features/analytics/presentation/analytics_screen.dart';
+import '../features/analytics/presentation/budgets_screen.dart';
 import '../features/auth/presentation/auth_providers.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/register_screen.dart';
+import '../features/bills/presentation/utilities_screen.dart';
 import '../features/expense_detection/presentation/detected_candidates_screen.dart';
 import '../features/expense_detection/presentation/notification_detection_settings_screen.dart';
+import '../features/expenses/presentation/approval_queue_screen.dart';
+import '../features/expenses/presentation/create_expense_screen.dart';
+import '../features/expenses/presentation/shared_ledger_screen.dart';
 import '../features/flat/presentation/create_flat_screen.dart';
 import '../features/flat/presentation/flat_detail_screen.dart';
 import '../features/flat/presentation/flat_invite_screen.dart';
+import '../features/flat/presentation/flat_settings_screen.dart';
 import '../features/flat/presentation/flats_list_screen.dart';
 import '../features/flat/presentation/join_flat_screen.dart';
 import '../features/flat_dashboard/presentation/flat_dashboard_screen.dart';
 import '../features/flat_dashboard/presentation/flat_entry_screen.dart';
+import '../features/hub/presentation/hub_screen.dart';
 import '../features/members/presentation/flat_members_screen.dart';
+import '../features/members/presentation/member_profile_screen.dart';
 import '../features/notifications/presentation/notification_settings_screen.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
+import '../features/onboarding/presentation/onboarding_screen.dart';
 import '../features/personal_ledger/presentation/create_personal_repayment_screen.dart';
 import '../features/personal_ledger/presentation/create_personal_transaction_screen.dart';
 import '../features/personal_ledger/presentation/personal_ledger_screen.dart';
 import '../features/presence/presentation/flat_presence_screen.dart';
+import '../features/profile/presentation/edit_profile_screen.dart';
+import '../features/profile/presentation/profile_screen.dart';
+import '../features/settings/presentation/admin_console_screen.dart';
+import '../features/settings/presentation/security_screen.dart';
+import '../features/settings/presentation/settings_screen.dart';
 import '../features/settlements/presentation/create_settlement_screen.dart';
 import '../features/settlements/presentation/flat_balances_screen.dart';
 import '../features/settlements/presentation/settlement_history_screen.dart';
 import '../features/statements/domain/monthly_statement_models.dart';
+import '../features/statements/presentation/email_settings_screen.dart';
 import '../features/statements/presentation/monthly_statement_detail_screen.dart';
 import '../features/statements/presentation/monthly_statements_screen.dart';
+import '../features/statements/presentation/whatsapp_share_screen.dart';
 
 /// Application route paths.
 final class AppRoutes {
@@ -70,7 +87,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       final user = authAsync.value;
       final isAuthRoute =
           location == AppRoutes.login || location == AppRoutes.register;
-      final isOAuthCallback = location == '/login-callback';
+      final isOAuthCallback =
+          location == '/login-callback' || state.uri.host == 'login-callback';
 
       if (user == null) {
         if (isOAuthCallback) {
@@ -102,6 +120,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const RegisterScreen(),
       ),
       GoRoute(
+        path: '/login-callback',
+        name: 'loginCallback',
+        builder: (context, state) => const _SplashScreen(),
+      ),
+      GoRoute(
         path: AppRoutes.home,
         name: 'home',
         builder: (context, state) => const FlatEntryScreen(),
@@ -111,6 +134,56 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'flatDashboard',
         builder: (context, state) => FlatDashboardScreen(
           flatId: state.pathParameters['flatId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/flats/:flatId/expenses/new',
+        name: 'createExpense',
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          return CreateExpenseScreen(
+            flatId: state.pathParameters['flatId']!,
+            initialTitle: extra?['initialTitle'] as String?,
+            initialAmountPaise: extra?['initialAmountPaise'] as int?,
+            initialNotes: extra?['initialNotes'] as String?,
+            initialDate: extra?['initialDate'] as DateTime?,
+            detectedCandidateId: extra?['detectedCandidateId'] as String?,
+          );
+        },
+      ),
+      GoRoute(
+        path: '/flats/:flatId/settings',
+        name: 'flatSettings',
+        builder: (context, state) => FlatSettingsScreen(
+          flatId: state.pathParameters['flatId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/flats/:flatId/utilities',
+        name: 'flatUtilities',
+        builder: (context, state) => UtilitiesScreen(
+          flatId: state.pathParameters['flatId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/settings',
+        name: 'settings',
+        builder: (context, state) => SettingsScreen(
+          flatId: state.uri.queryParameters['flatId'],
+        ),
+      ),
+      GoRoute(
+        path: '/profile',
+        name: 'profile',
+        builder: (context, state) => ProfileScreen(
+          flatId: state.uri.queryParameters['flatId'],
+        ),
+      ),
+      GoRoute(
+        path: '/profile/edit',
+        name: 'editProfile',
+        builder: (context, state) => EditProfileScreen(
+          flatId: state.uri.queryParameters['flatId'],
         ),
       ),
       GoRoute(
@@ -213,9 +286,18 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/flats/:flatId/personal-ledger/new',
         name: 'createPersonalTransaction',
-        builder: (context, state) => CreatePersonalTransactionScreen(
-          flatId: state.pathParameters['flatId']!,
-        ),
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          return CreatePersonalTransactionScreen(
+            flatId: state.pathParameters['flatId']!,
+            initialTitle: extra?['initialTitle'] as String?,
+            initialAmountPaise: extra?['initialAmountPaise'] as int?,
+            initialNotes: extra?['initialNotes'] as String?,
+            initialEntryType: extra?['initialEntryType'] as String?,
+            initialDate: extra?['initialDate'] as DateTime?,
+            detectedCandidateId: extra?['detectedCandidateId'] as String?,
+          );
+        },
       ),
       GoRoute(
         path: AppRoutes.notifications,
@@ -236,7 +318,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/detection/candidates',
         name: 'detectedCandidates',
-        builder: (context, state) => const DetectedCandidatesScreen(),
+        builder: (context, state) => DetectedCandidatesScreen(
+          flatId: state.uri.queryParameters['flatId'],
+        ),
       ),
       GoRoute(
         path: '/flats/:flatId/personal-ledger/repay',
@@ -250,6 +334,82 @@ final routerProvider = Provider<GoRouter>((ref) {
             outstandingPaise: (extra?['outstandingPaise'] as int?) ?? 0,
           );
         },
+      ),
+      GoRoute(
+        path: '/flats/:flatId/shared-ledger',
+        name: 'sharedLedger',
+        builder: (context, state) => SharedLedgerScreen(
+          flatId: state.pathParameters['flatId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/flats/:flatId/approvals',
+        name: 'approvalQueue',
+        builder: (context, state) => ApprovalQueueScreen(
+          flatId: state.pathParameters['flatId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/flats/:flatId/hub',
+        name: 'hub',
+        builder: (context, state) => HubScreen(
+          flatId: state.pathParameters['flatId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/flats/:flatId/analytics',
+        name: 'analytics',
+        builder: (context, state) => AnalyticsScreen(
+          flatId: state.pathParameters['flatId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/flats/:flatId/budgets',
+        name: 'budgets',
+        builder: (context, state) => BudgetsScreen(
+          flatId: state.pathParameters['flatId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/flats/:flatId/whatsapp-share',
+        name: 'whatsappShare',
+        builder: (context, state) => WhatsAppShareScreen(
+          flatId: state.pathParameters['flatId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/flats/:flatId/email-settings',
+        name: 'emailSettings',
+        builder: (context, state) => EmailSettingsScreen(
+          flatId: state.pathParameters['flatId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/flats/:flatId/admin',
+        name: 'adminConsole',
+        builder: (context, state) => AdminConsoleScreen(
+          flatId: state.pathParameters['flatId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/flats/:flatId/members/:memberId',
+        name: 'memberProfile',
+        builder: (context, state) => MemberProfileScreen(
+          flatId: state.pathParameters['flatId']!,
+          memberId: state.pathParameters['memberId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/security',
+        name: 'security',
+        builder: (context, state) => SecurityScreen(
+          flatId: state.uri.queryParameters['flatId'],
+        ),
+      ),
+      GoRoute(
+        path: '/onboarding',
+        name: 'onboarding',
+        builder: (context, state) => const OnboardingScreen(),
       ),
     ],
   );

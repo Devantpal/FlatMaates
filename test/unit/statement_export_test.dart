@@ -278,7 +278,7 @@ void main() {
   });
 
   group('StatementShareService', () {
-    test('writes temp file, invokes share adapter, and cleans up temp file', () async {
+    test('writes temp file in flatmaates_pdfs cache and keeps it available for Android FileProvider', () async {
       final tempDir = await Directory.systemTemp.createTemp('flatmaates_test_');
       addTearDown(() async {
         if (await tempDir.exists()) {
@@ -302,7 +302,7 @@ void main() {
       expect(res.isSuccess, isTrue);
       expect(adapter.callCount, 1);
       expect(adapter.fileExistedDuringCall, isTrue);
-      expect(await File(adapter.lastFilePath!).exists(), isFalse);
+      expect(await File(adapter.lastFilePath!).exists(), isTrue);
     });
 
     test('handles missing share target (unavailable) gracefully', () async {

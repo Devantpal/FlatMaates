@@ -68,9 +68,10 @@
 
 ## 8. Testing & Verification Status
 - `dart analyze`: `0 issues`.
-- `flutter test --no-pub`: `131/131` passed.
-- **Remote PostgreSQL SQL Security & E2E Suites**: `23/23 PASS` against `qhffrpqgsjvvqjetfenc` (including `phase7_end_to_end_financial_test.sql`, `rls_security_test.sql`, `notifications_security_test.sql`, `scheduled_automation_security_test.sql`, `personal_accounting_reconciliation_test.sql`, `settlement_reconciliation_security_test.sql`, and all domain security suites).
-- **Release Signing**: Production upload keystore provisioned outside repo (`~/.android/flatmaates-release.jks`), `android/key.properties` git-ignored, `android/app/build.gradle.kts` enforces release signing (no silent debug fallback for release tasks), `app-release.apk` (`66.5MB`) verified V2-signed (`CN=FlatMaates`).
+- `flutter test --no-pub`: `149/149` passed.
+- **Remote PostgreSQL SQL Security & E2E Suites**: `26/26 PASS` against `qhffrpqgsjvvqjetfenc` (including `phase11_accounting_and_utilities_test.sql`, `phase12_google_and_realtime_qa_test.sql`, and all prior domain security & E2E suites).
+- **Migrations**: `001`–`039` applied remotely.
+- **Release Signing**: Production upload keystore provisioned outside repo (`~/.android/flatmaates-release.jks`), `android/key.properties` git-ignored, `android/app/build.gradle.kts` enforces release signing (no silent debug fallback for release tasks), `app-release.apk` (`68.2MB`, SHA-256 `D43D3B115BE2779FEF46C4A39F12C218D4FC5B8B4120E6612189420A29ECF870`) & `app-release.aab` (`65.5MB`, SHA-256 `9CE0FB9F67A6D38A57EEE0C1FE4F530AB706A3B7C1D5388A992A2020E7FBECBE`) verified V2-signed (`CN=FlatMaates`).
 - **Physical Device QA (`Moto G85 5G`, `ZA222M6CCT`, Android 16 / API 36, Release APK)**:
   - Startup, logo, Login, invalid credentials error, valid QA sign-in (`qa.user.a@flatmaates.test`), cold-start session restoration, logout redirect: **PASS**.
   - Account switching (`qa.user.a` → logout → `qa.user.b` `My Flats` shows `No flats yet`): **PASS** (`AppDatabase.clearUserCaches()`).

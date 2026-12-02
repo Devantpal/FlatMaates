@@ -63,12 +63,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Member Flat'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Quick Actions'), 300);
-    await tester.pumpAndSettle();
+    expect(find.text('Member Flat Overview'), findsOneWidget);
     expect(find.text('Invite Flatmate'), findsNothing);
-    expect(find.text('Settle'), findsOneWidget);
-    expect(find.text('Personal Transaction'), findsOneWidget);
+    expect(find.text('Add Split'), findsOneWidget);
+    expect(find.text('Personal'), findsWidgets);
   });
 
   testWidgets('AuthorizationError shows safe non-technical message',

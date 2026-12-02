@@ -143,22 +143,19 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('QA_Flat_92'), findsOneWidget);
-    expect(find.text('₹12450.00'), findsOneWidget);
-    expect(find.text('₹9820.00'), findsOneWidget);
-    expect(find.text('₹10850.00'), findsOneWidget);
-    expect(find.text('4'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Active Members'), 300);
-    expect(find.text('3 / 4'), findsOneWidget);
-    expect(find.text('Devant'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Personal Ledger (Separate from Shared)'),
-      300,
-    );
-    expect(find.text('Personal Ledger (Separate from Shared)'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Groceries'), 300);
-    expect(find.text('Groceries'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Rahul → Devant'), 300);
-    expect(find.text('Rahul → Devant'), findsOneWidget);
+    expect(find.text('₹12,450'), findsAtLeastNWidgets(1));
+    expect(find.text('QA_Flat_92'), findsOneWidget);
+    expect(find.text('₹12,450'), findsAtLeastNWidgets(1));
+    await tester.drag(find.byType(RefreshIndicator), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(find.text('Devant'), findsWidgets);
+    expect(find.text('Personal Ledger (Separate)'), findsOneWidget);
+    await tester.drag(find.byType(RefreshIndicator), const Offset(0, -500));
+    await tester.pumpAndSettle();
+    expect(find.text('₹9,820'), findsOneWidget);
+    await tester.drag(find.byType(RefreshIndicator), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(find.text('Groceries'), findsAtLeastNWidgets(1));
   });
 
   testWidgets('FlatDashboardScreen renders empty states cleanly', (tester) async {
@@ -183,13 +180,25 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('All caught up'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Everything is up to date'), 300);
-    expect(find.text('Everything is up to date'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('No expenses yet'), 300);
-    expect(find.text('No expenses yet'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('No personal activity yet'), 300);
-    expect(find.text('No personal activity yet'), findsOneWidget);
+    final outerScroll = find
+        .descendant(
+          of: find.byType(ListView).first,
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    expect(find.text('Your Net Shared Balance'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Personal Ledger (Separate)'),
+      300,
+      scrollable: outerScroll,
+    );
+    expect(find.text('Personal Ledger (Separate)'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('No recent shared expenses yet.'),
+      300,
+      scrollable: outerScroll,
+    );
+    expect(find.text('No recent shared expenses yet.'), findsOneWidget);
   });
 
   testWidgets('FlatDashboardScreen renders error state without fake zeros',
@@ -218,7 +227,7 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
 
-    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Try Again'), findsOneWidget);
     expect(find.text('₹0.00'), findsNothing);
   });
 
@@ -248,15 +257,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Updated from cached data • Offline mode'),
+      find.text('Offline Cached View'),
       findsOneWidget,
     );
 
-    await tester.tap(find.byTooltip('More'));
+    await tester.tap(find.byTooltip('All Screens'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Monthly Statements'), findsOneWidget);
-    expect(find.text('Notification Detection'), findsOneWidget);
-    expect(find.text('Logout'), findsOneWidget);
+    expect(find.text('All Mobile Screens (40)'), findsOneWidget);
   });
 }

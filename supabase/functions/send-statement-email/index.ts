@@ -71,12 +71,28 @@ function formatPeriodShort(startIso: string, endIso: string): string {
   return `${fmt(s)} - ${fmt(e)}`;
 }
 
-function mapResendError(status: number): { code: string; message: string } {
+function mapResendError(
+  status: number,
+  providerBody?: { name?: string; message?: string } | null,
+): { code: string; message: string } {
+  const providerMsg = (providerBody?.message ?? '').toLowerCase();
   if (status === 400 || status === 422) {
     return { code: 'INVALID_RECIPIENT', message: 'Email request rejected by provider.' };
   }
+  if (status === 403 &&
+      (providerMsg.includes('verify a domain') ||
+       providerMsg.includes('testing emails') ||
+       providerMsg.includes('not verified'))) {
+    return {
+      code: 'SENDER_NOT_VERIFIED',
+      message: 'Email sender domain is not verified with the provider yet. Please try again later.',
+    };
+  }
   if (status === 401 || status === 403) {
-    return { code: 'UNAUTHORIZED_PROVIDER', message: 'Email provider authorization failed.' };
+    return {
+      code: 'UNAUTHORIZED_PROVIDER',
+      message: 'Email service authorization failed. Please try again later.',
+    };
   }
   if (status === 429) {
     return { code: 'RATE_LIMITED', message: 'Email provider rate limit reached. Please retry later.' };
@@ -103,6 +119,13 @@ async function generateCanonicalPdfBytes(params: {
   let page = doc.addPage([595.28, 841.89]); // A4
   let y = 795;
 
+  const sanitizeWinAnsi = (value: string): string =>
+    value
+      .replace(/₹/g, 'Rs. ')
+      .replace(/[^\x20-\x7E]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
   const drawText = (
     text: string,
     x: number,
@@ -114,7 +137,8 @@ async function generateCanonicalPdfBytes(params: {
       page = doc.addPage([595.28, 841.89]);
       y = 795;
     }
-    page.drawText(text, { x, y, size, font: isBold ? bold : font, color });
+    const safe = sanitizeWinAnsi(text);
+    page.drawText(safe || '-', { x, y, size, font: isBold ? bold : font, color });
   };
 
   const stmt = params.statement;
@@ -428,12 +452,26 @@ Deno.serve(async (req: Request) => {
   }
 
   if (!providerRes.ok) {
-    const mapped = mapResendError(providerRes.status);
+    let providerBody: { name?: string; message?: string } | null = null;
+    try {
+      const parsedErr = await providerRes.json();
+      if (parsedErr && typeof parsedErr === 'object') {
+        providerBody = {
+          name: typeof parsedErr.name === 'string' ? parsedErr.name : undefined,
+          message: typeof parsedErr.message === 'string' ? parsedErr.message : undefined,
+        };
+      }
+    } catch {
+      providerBody = null;
+    }
+    const mapped = mapResendError(providerRes.status, providerBody);
     console.error(
       JSON.stringify({
         statement_id: statementId,
         delivery_id: deliveryId,
         provider_http_status: providerRes.status,
+        provider_error_name: providerBody?.name ?? null,
+        provider_error_message: providerBody?.message ?? null,
         classification: mapped.code,
       }),
     );

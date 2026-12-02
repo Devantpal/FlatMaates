@@ -3,17 +3,43 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/errors/app_failure.dart';
-import '../../../core/utils/money.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_radius.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../shared/utils/app_formatters.dart';
+import '../../../shared/widgets/app_bottom_nav.dart';
+import '../../../shared/widgets/app_button.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_scaffold.dart';
+import '../../../shared/widgets/app_states.dart';
+import '../../../shared/widgets/app_status_chip.dart';
 import '../../auth/presentation/auth_providers.dart';
+import '../../expense_detection/providers/expense_detection_providers.dart';
 import '../../members/presentation/members_providers.dart';
-import '../../statements/domain/canonical_statement_dto.dart';
 import '../domain/personal_transaction.dart';
 import '../providers/personal_transactions_providers.dart';
 
+/// Reference Page 20: Personal Entry screen with 4-option segmented control
+/// (`I Lent`, `I Borrowed`, `Partial Repay`, `Full Repay`).
 class CreatePersonalTransactionScreen extends ConsumerStatefulWidget {
-  const CreatePersonalTransactionScreen({required this.flatId, super.key});
+  const CreatePersonalTransactionScreen({
+    required this.flatId,
+    this.initialTitle,
+    this.initialAmountPaise,
+    this.initialNotes,
+    this.initialEntryType,
+    this.initialDate,
+    this.detectedCandidateId,
+    super.key,
+  });
 
   final String flatId;
+  final String? initialTitle;
+  final int? initialAmountPaise;
+  final String? initialNotes;
+  final String? initialEntryType;
+  final DateTime? initialDate;
+  final String? detectedCandidateId;
 
   @override
   ConsumerState<CreatePersonalTransactionScreen> createState() =>
@@ -24,27 +50,54 @@ class _CreatePersonalTransactionScreenState
     extends ConsumerState<CreatePersonalTransactionScreen> {
   final _formKey = GlobalKey<FormState>();
   final _amountController = TextEditingController();
-  final _descriptionController = TextEditingController();
+  final _titleController = TextEditingController();
+  final _noteController = TextEditingController();
 
-  String? _fromMemberId;
-  String? _toMemberId;
+  String _entryType = 'I Lent';
+  String _method = 'UPI';
+  String? _selectedFlatmateId;
   late DateTime _occurredAt;
   String? _localError;
+
+  static const List<String> _entryTypes = [
+    'I Lent',
+    'I Borrowed',
+    'Partial Repay',
+    'Full Repay',
+  ];
+  static const List<String> _methods = ['UPI', 'Cash', 'Bank Transfer'];
 
   @override
   void initState() {
     super.initState();
-    _occurredAt = DateTime.now().toUtc();
+    _occurredAt = (widget.initialDate ?? DateTime.now()).toUtc();
+    if (widget.initialTitle != null && widget.initialTitle!.isNotEmpty) {
+      _titleController.text = widget.initialTitle!;
+    }
+    if (widget.initialAmountPaise != null && widget.initialAmountPaise! > 0) {
+      final paise = widget.initialAmountPaise!;
+      final rupees = paise ~/ 100;
+      final rem = paise % 100;
+      _amountController.text =
+          rem == 0 ? '$rupees' : '$rupees.${rem.toString().padLeft(2, '0')}';
+    }
+    if (widget.initialNotes != null && widget.initialNotes!.isNotEmpty) {
+      _noteController.text = widget.initialNotes!;
+    }
+    if (widget.initialEntryType != null &&
+        _entryTypes.contains(widget.initialEntryType)) {
+      _entryType = widget.initialEntryType!;
+    }
   }
 
   @override
   void dispose() {
     _amountController.dispose();
-    _descriptionController.dispose();
+    _titleController.dispose();
+    _noteController.dispose();
     super.dispose();
   }
 
-  /// Parses an INR decimal string strictly into integer paise without `double`.
   static int? parseAmountToPaise(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return null;
@@ -58,12 +111,11 @@ class _CreatePersonalTransactionScreenState
   }
 
   Future<void> _pickDate() async {
-    final now = DateTime.now();
     final picked = await showDatePicker(
       context: context,
       initialDate: _occurredAt.toLocal(),
       firstDate: DateTime(2020),
-      lastDate: now,
+      lastDate: DateTime.now(),
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -72,10 +124,8 @@ class _CreatePersonalTransactionScreenState
   }
 
   Future<void> _submit({
-    required String? fromMemberId,
-    required String? toMemberId,
-    required String fromName,
-    required String toName,
+    required String currentMemberId,
+    required String? flatmateId,
   }) async {
     if (ref.read(personalTransactionsControllerProvider).isSubmitting) return;
     setState(() => _localError = null);
@@ -87,52 +137,36 @@ class _CreatePersonalTransactionScreenState
       setState(() => _localError = 'Enter a valid amount greater than zero.');
       return;
     }
-    if (fromMemberId == null || toMemberId == null) {
-      setState(() => _localError = 'Select both sender and receiver.');
+    if (flatmateId == null) {
+      setState(() => _localError = 'Select a flatmate.');
       return;
     }
 
-    final desc = _descriptionController.text.trim();
+    // Map direction based on entry type:
+    // I Lent -> from currentMember to flatmate
+    // I Borrowed -> from flatmate to currentMember
+    final isIncoming = _entryType == 'I Borrowed';
+    final fromMemberId = isIncoming ? flatmateId : currentMemberId;
+    final toMemberId = isIncoming ? currentMemberId : flatmateId;
+
+    final title = _titleController.text.trim();
+    final note = _noteController.text.trim();
+    final combinedDesc = [
+      if (title.isNotEmpty) title,
+      if (note.isNotEmpty) note,
+    ].join(' — ');
+
     final validation = PersonalTransactionValidators.validateCreate(
       fromMemberId: fromMemberId,
       toMemberId: toMemberId,
       amountPaise: paise,
-      description: desc.isEmpty ? null : desc,
+      description: combinedDesc.isEmpty ? null : combinedDesc,
       occurredAt: _occurredAt,
     );
     if (validation.isFailure) {
       setState(() => _localError = validation.failureOrNull!.userMessage);
       return;
     }
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Confirm Personal Transaction'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('From: $fromName'),
-            Text('To: $toName'),
-            Text('Amount: ${Money.fromPaise(paise).formatInr()}'),
-            Text('Date: ${StatementFormatters.formatTimestampUtc(_occurredAt)}'),
-            if (desc.isNotEmpty) Text('Description: $desc'),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Record Transaction'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
 
     final created = await ref
         .read(personalTransactionsControllerProvider.notifier)
@@ -141,11 +175,17 @@ class _CreatePersonalTransactionScreenState
           fromMemberId: fromMemberId,
           toMemberId: toMemberId,
           amountPaise: paise,
-          description: desc.isEmpty ? null : desc,
+          description: combinedDesc.isEmpty ? null : combinedDesc,
           occurredAt: _occurredAt,
         );
 
     if (created != null && mounted) {
+      if (widget.detectedCandidateId != null) {
+        await ref
+            .read(expenseDetectionControllerProvider.notifier)
+            .markApproved(widget.detectedCandidateId!);
+      }
+      if (!mounted) return;
       if (GoRouter.maybeOf(context) != null) {
         context.pop();
       } else {
@@ -162,153 +202,290 @@ class _CreatePersonalTransactionScreenState
         ref.watch(authRepositoryProvider).getCurrentUser();
     final currentUserId = currentUser?.id;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Record Personal Transaction')),
+    return AppScaffold(
+      flatId: widget.flatId,
+      title: 'Personal Entry',
+      showBack: true,
+      currentTab: AppNavTab.personal,
       body: membersAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, _) => Center(
-          child: Text(
-            err is AppFailure ? err.userMessage : 'Unable to load members.',
-          ),
+        loading: () => const AppLoadingState(itemCount: 2),
+        error: (err, _) => AppErrorState(
+          message:
+              err is AppFailure ? err.userMessage : 'Unable to load members.',
+          onRetry: () => ref.invalidate(flatMembersProvider(widget.flatId)),
         ),
         data: (members) {
           final activeMembers =
               members.where((m) => m.status.isActive).toList(growable: false);
-          final currentMember = activeMembers
-              .where((m) => m.userId == currentUserId)
-              .firstOrNull;
+          final currentMember =
+              activeMembers.where((m) => m.userId == currentUserId).firstOrNull;
 
           if (currentMember == null) {
-            return const Center(
-              child: Text(
-                'Only active flat members can record personal transactions.',
-              ),
+            return const AppEmptyState(
+              title: 'Member required',
+              subtitle:
+                  'Only active flat members can record personal transactions.',
             );
           }
 
-          final canSelectSender = currentMember.role.canManageMembers;
-          final effectiveFromId = canSelectSender
-              ? (_fromMemberId ?? currentMember.id)
-              : currentMember.id;
-          final recipients = activeMembers
-              .where((m) => m.id != effectiveFromId)
+          final flatmates = activeMembers
+              .where((m) => m.id != currentMember.id)
               .toList(growable: false);
-          final effectiveToId = recipients.any((m) => m.id == _toMemberId)
-              ? _toMemberId
-              : (recipients.isNotEmpty ? recipients.first.id : null);
-
-          String nameOf(String? id) {
-            final m = activeMembers.where((x) => x.id == id).firstOrNull;
-            if (m != null && m.fullName.trim().isNotEmpty) {
-              return m.fullName.trim();
-            }
-            return 'FlatMaates Member';
-          }
+          final effectiveFlatmateId =
+              flatmates.any((m) => m.id == _selectedFlatmateId)
+                  ? _selectedFlatmateId
+                  : (flatmates.isNotEmpty ? flatmates.first.id : null);
 
           return Form(
             key: _formKey,
             child: ListView(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.pageHorizontal,
+                14,
+                AppSpacing.pageHorizontal,
+                24,
+              ),
               children: [
-                if (canSelectSender)
-                  DropdownButtonFormField<String>(
-                    initialValue: effectiveFromId,
-                    decoration: const InputDecoration(labelText: 'From'),
-                    items: activeMembers
-                        .map(
-                          (m) => DropdownMenuItem(
-                            value: m.id,
-                            child: Text(nameOf(m.id)),
-                          ),
-                        )
-                        .toList(growable: false),
-                    onChanged: (val) => setState(() {
-                      _fromMemberId = val;
-                      if (_toMemberId == val) _toMemberId = null;
-                    }),
-                  )
-                else
-                  InputDecorator(
-                    decoration: const InputDecoration(labelText: 'From'),
-                    child: Text('${nameOf(currentMember.id)} (You)'),
-                  ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  initialValue: effectiveToId,
-                  decoration: const InputDecoration(labelText: 'To'),
-                  items: recipients
-                      .map(
-                        (m) => DropdownMenuItem(
-                          value: m.id,
-                          child: Text(nameOf(m.id)),
+                AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        height: 36,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _entryTypes.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 8),
+                          itemBuilder: (context, index) {
+                            final type = _entryTypes[index];
+                            return AppFilterChip(
+                              label: type,
+                              selected: _entryType == type,
+                              onTap: () => setState(() => _entryType = type),
+                            );
+                          },
                         ),
-                      )
-                      .toList(growable: false),
-                  onChanged: (val) => setState(() => _toMemberId = val),
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: _amountController,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'Amount (INR)',
-                    prefixText: '₹ ',
-                  ),
-                  validator: (v) {
-                    final paise = parseAmountToPaise(v ?? '');
-                    if (paise == null || paise <= 0) {
-                      return 'Enter a valid amount greater than zero.';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 16),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Transaction Date'),
-                  subtitle: Text(
-                    StatementFormatters.formatTimestampUtc(_occurredAt),
-                  ),
-                  trailing: OutlinedButton.icon(
-                    onPressed: _pickDate,
-                    icon: const Icon(Icons.calendar_today_outlined),
-                    label: const Text('Change'),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextFormField(
-                  controller: _descriptionController,
-                  maxLength: 240,
-                  decoration: const InputDecoration(
-                    labelText: 'Description (optional)',
-                    hintText: 'e.g. Personal loan, Lunch, Movie ticket',
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Amount (INR)',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textSecondaryOf(context),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextFormField(
+                        controller: _amountController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimaryOf(context),
+                        ),
+                        decoration: InputDecoration(
+                          hintText: '0',
+                          filled: true,
+                          fillColor: AppColors.surfaceVariantOf(context),
+                          border: OutlineInputBorder(
+                            borderRadius: AppRadius.input,
+                            borderSide: BorderSide.none,
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: AppRadius.input,
+                            borderSide: BorderSide.none,
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 14,
+                          ),
+                        ),
+                        validator: (v) {
+                          final paise = parseAmountToPaise(v ?? '');
+                          if (paise == null || paise <= 0) {
+                            return 'Enter amount > 0';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Flatmate',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppColors.textSecondaryOf(context),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                DropdownButtonFormField<String>(
+                                  initialValue: effectiveFlatmateId,
+                                  isExpanded: true,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: AppColors.textPrimaryOf(context),
+                                  ),
+                                  decoration: const InputDecoration(),
+                                  items: flatmates
+                                      .map(
+                                        (m) => DropdownMenuItem(
+                                          value: m.id,
+                                          child: Text(
+                                            m.fullName,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      )
+                                      .toList(),
+                                  onChanged: (v) =>
+                                      setState(() => _selectedFlatmateId = v),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Method',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppColors.textSecondaryOf(context),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                DropdownButtonFormField<String>(
+                                  initialValue: _method,
+                                  isExpanded: true,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: AppColors.textPrimaryOf(context),
+                                  ),
+                                  decoration: const InputDecoration(),
+                                  items: _methods
+                                      .map(
+                                        (m) => DropdownMenuItem(
+                                          value: m,
+                                          child: Text(m),
+                                        ),
+                                      )
+                                      .toList(),
+                                  onChanged: (v) {
+                                    if (v != null) {
+                                      setState(() => _method = v);
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Title',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textSecondaryOf(context),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextFormField(
+                        controller: _titleController,
+                        style: const TextStyle(fontSize: 13),
+                        decoration: const InputDecoration(
+                          hintText: 'e.g., Airport cab or concert ticket',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      InkWell(
+                        onTap: _pickDate,
+                        borderRadius: AppRadius.input,
+                        child: Container(
+                          height: 44,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceOf(context),
+                            borderRadius: AppRadius.input,
+                            border: Border.all(
+                              color: AppColors.borderOf(context),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                AppFormatters.dmyDate(_occurredAt),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.textPrimaryOf(context),
+                                ),
+                              ),
+                              Icon(
+                                Icons.calendar_today_outlined,
+                                size: 16,
+                                color: AppColors.textMutedOf(context),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _noteController,
+                        maxLines: 2,
+                        style: const TextStyle(fontSize: 13),
+                        decoration: const InputDecoration(
+                          hintText: 'Optional note...',
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 if (_localError != null || actionState.failure != null) ...[
                   const SizedBox(height: 12),
-                  Text(
-                    _localError ?? actionState.failure!.userMessage,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.errorSurface,
+                      borderRadius: AppRadius.input,
+                      border: Border.all(color: AppColors.errorBorder),
+                    ),
+                    child: Text(
+                      _localError ?? actionState.failure!.userMessage,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.error,
+                      ),
                     ),
                   ),
                 ],
-                const SizedBox(height: 24),
-                FilledButton(
+                const SizedBox(height: 16),
+                AppButton(
+                  label: actionState.isSubmitting
+                      ? 'Saving...'
+                      : 'Save Personal Entry',
+                  icon: Icons.handshake_outlined,
+                  isLoading: actionState.isSubmitting,
                   onPressed: actionState.isSubmitting
                       ? null
                       : () => _submit(
-                            fromMemberId: effectiveFromId,
-                            toMemberId: effectiveToId,
-                            fromName: nameOf(effectiveFromId),
-                            toName: nameOf(effectiveToId),
+                            currentMemberId: currentMember.id,
+                            flatmateId: effectiveFlatmateId,
                           ),
-                  child: Text(
-                    actionState.isSubmitting
-                        ? 'Recording...'
-                        : 'Continue to Confirm',
-                  ),
                 ),
               ],
             ),

@@ -242,7 +242,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Personal repayment recorded'), findsOneWidget);
-      expect(find.text('Mark all read'), findsOneWidget);
+      expect(find.text('Read All'), findsOneWidget);
 
       // Tap notification -> marks as read and deep-links to Personal Ledger
       await tester.tap(find.text('Personal repayment recorded'));
@@ -254,7 +254,7 @@ void main() {
       // Pop back and test empty + error/retry
       router.pop();
       await tester.pumpAndSettle();
-      expect(find.text('Mark all read'), findsNothing);
+      expect(find.text('Inbox (0)'), findsOneWidget);
 
       // Tap unavailable flatId notification -> neutral message
       await tester.tap(find.text('Statement finalized'));

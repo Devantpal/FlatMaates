@@ -32,6 +32,47 @@ final class DashboardMemberPreview {
       };
 }
 
+/// Due or overdue utility bill preview item shown in dashboard attention.
+final class DashboardDueBillPreview {
+  const DashboardDueBillPreview({
+    required this.id,
+    required this.name,
+    required this.category,
+    required this.expectedAmountPaise,
+    required this.dueDate,
+    required this.status,
+  });
+
+  final String id;
+  final String name;
+  final String category;
+  final int expectedAmountPaise;
+  final DateTime dueDate;
+  final String status;
+
+  factory DashboardDueBillPreview.fromJson(Map<String, dynamic> json) {
+    return DashboardDueBillPreview(
+      id: (json['id'] as String?) ?? '',
+      name: (json['name'] as String?) ?? 'Utility Bill',
+      category: (json['category'] as String?) ?? 'OTHER',
+      expectedAmountPaise:
+          (json['expected_amount_paise'] as num?)?.toInt() ?? 0,
+      dueDate: DateTime.tryParse((json['due_date'] as String?) ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      status: (json['status'] as String?) ?? 'PENDING',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'category': category,
+        'expected_amount_paise': expectedAmountPaise,
+        'due_date': dueDate.toUtc().toIso8601String(),
+        'status': status,
+      };
+}
+
 /// Monthly expense point for the dashboard trend chart.
 final class DashboardMonthlyPoint {
   const DashboardMonthlyPoint({
@@ -168,12 +209,17 @@ final class FlatDashboardSummary {
     required this.lastMonthExpensePaise,
     required this.averageMonthlyExpensePaise,
     required this.completedMonthsCount,
+    this.callerPaidThisMonthPaise = 0,
+    this.callerShareThisMonthPaise = 0,
     required this.monthlySeries,
     required this.sharedBalancePaise,
     required this.pendingApprovalsCount,
     required this.pendingSettlementsCount,
     required this.pendingPersonalRepaymentsCount,
     required this.finalizedStatementsCount,
+    this.pendingBillsCount = 0,
+    this.overdueBillsCount = 0,
+    this.dueBillsPreview = const [],
     required this.personalGivenPaise,
     required this.personalReceivedPaise,
     required this.personalNetPaise,
@@ -197,12 +243,17 @@ final class FlatDashboardSummary {
   final int lastMonthExpensePaise;
   final int averageMonthlyExpensePaise;
   final int completedMonthsCount;
+  final int callerPaidThisMonthPaise;
+  final int callerShareThisMonthPaise;
   final List<DashboardMonthlyPoint> monthlySeries;
   final int sharedBalancePaise;
   final int pendingApprovalsCount;
   final int pendingSettlementsCount;
   final int pendingPersonalRepaymentsCount;
   final int finalizedStatementsCount;
+  final int pendingBillsCount;
+  final int overdueBillsCount;
+  final List<DashboardDueBillPreview> dueBillsPreview;
   final int personalGivenPaise;
   final int personalReceivedPaise;
   final int personalNetPaise;
@@ -243,12 +294,17 @@ final class FlatDashboardSummary {
       lastMonthExpensePaise: lastMonthExpensePaise,
       averageMonthlyExpensePaise: averageMonthlyExpensePaise,
       completedMonthsCount: completedMonthsCount,
+      callerPaidThisMonthPaise: callerPaidThisMonthPaise,
+      callerShareThisMonthPaise: callerShareThisMonthPaise,
       monthlySeries: monthlySeries,
       sharedBalancePaise: sharedBalancePaise,
       pendingApprovalsCount: pendingApprovalsCount,
       pendingSettlementsCount: pendingSettlementsCount,
       pendingPersonalRepaymentsCount: pendingPersonalRepaymentsCount,
       finalizedStatementsCount: finalizedStatementsCount,
+      pendingBillsCount: pendingBillsCount,
+      overdueBillsCount: overdueBillsCount,
+      dueBillsPreview: dueBillsPreview,
       personalGivenPaise: personalGivenPaise,
       personalReceivedPaise: personalReceivedPaise,
       personalNetPaise: personalNetPaise,
@@ -274,6 +330,7 @@ final class FlatDashboardSummary {
         (json['personal_summary'] as Map<String, dynamic>?) ?? const {};
 
     final rawPreview = (members['preview'] as List<dynamic>?) ?? const [];
+    final rawDueBills = (json['due_bills_preview'] as List<dynamic>?) ?? const [];
     final rawSeries = (shared['monthly_series'] as List<dynamic>?) ?? const [];
     final rawExpenses = (json['recent_expenses'] as List<dynamic>?) ?? const [];
     final rawPersonal =
@@ -300,6 +357,10 @@ final class FlatDashboardSummary {
           (shared['average_monthly_paise'] as num?)?.toInt() ?? 0,
       completedMonthsCount:
           (shared['completed_months_count'] as num?)?.toInt() ?? 0,
+      callerPaidThisMonthPaise:
+          (shared['caller_paid_this_month_paise'] as num?)?.toInt() ?? 0,
+      callerShareThisMonthPaise:
+          (shared['caller_share_this_month_paise'] as num?)?.toInt() ?? 0,
       monthlySeries: rawSeries
           .whereType<Map<String, dynamic>>()
           .map(DashboardMonthlyPoint.fromJson)
@@ -314,6 +375,14 @@ final class FlatDashboardSummary {
           (pending['personal_repayments_count'] as num?)?.toInt() ?? 0,
       finalizedStatementsCount:
           (pending['finalized_statements_count'] as num?)?.toInt() ?? 0,
+      pendingBillsCount:
+          (pending['pending_bills_count'] as num?)?.toInt() ?? 0,
+      overdueBillsCount:
+          (pending['overdue_bills_count'] as num?)?.toInt() ?? 0,
+      dueBillsPreview: rawDueBills
+          .whereType<Map<String, dynamic>>()
+          .map(DashboardDueBillPreview.fromJson)
+          .toList(),
       personalGivenPaise: (personal['given_paise'] as num?)?.toInt() ?? 0,
       personalReceivedPaise: (personal['received_paise'] as num?)?.toInt() ?? 0,
       personalNetPaise: (personal['net_paise'] as num?)?.toInt() ?? 0,
@@ -353,6 +422,8 @@ final class FlatDashboardSummary {
           'last_month_paise': lastMonthExpensePaise,
           'average_monthly_paise': averageMonthlyExpensePaise,
           'completed_months_count': completedMonthsCount,
+          'caller_paid_this_month_paise': callerPaidThisMonthPaise,
+          'caller_share_this_month_paise': callerShareThisMonthPaise,
           'monthly_series': monthlySeries.map((e) => e.toJson()).toList(),
         },
         'shared_balance_paise': sharedBalancePaise,
@@ -361,7 +432,10 @@ final class FlatDashboardSummary {
           'settlements_count': pendingSettlementsCount,
           'personal_repayments_count': pendingPersonalRepaymentsCount,
           'finalized_statements_count': finalizedStatementsCount,
+          'pending_bills_count': pendingBillsCount,
+          'overdue_bills_count': overdueBillsCount,
         },
+        'due_bills_preview': dueBillsPreview.map((e) => e.toJson()).toList(),
         'personal_summary': {
           'given_paise': personalGivenPaise,
           'received_paise': personalReceivedPaise,

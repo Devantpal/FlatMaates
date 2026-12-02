@@ -17,6 +17,60 @@ class _FakeExpensesRepo implements ExpensesRepository {
   final List<Expense> _expenses = [];
 
   @override
+  Future<Result<Expense>> createManualExpenseEqualSplit({
+    required String flatId,
+    required Money amount,
+    required String description,
+    required ExpenseCategory category,
+    required String payerMemberId,
+    required List<String> splitMemberIds,
+    DateTime? occurredAt,
+  }) async {
+    final now = DateTime.utc(2026, 12, 1);
+    final e = Expense(
+      id: 'exp-manual-${_expenses.length + 1}',
+      flatId: flatId,
+      createdBy: 'u-1',
+      payerMemberId: payerMemberId,
+      amount: amount,
+      description: description,
+      category: category,
+      occurredAt: occurredAt ?? now,
+      createdAt: now,
+      updatedAt: now,
+    );
+    _expenses.add(e);
+    return Success<Expense>(e);
+  }
+
+  @override
+  Future<Result<Expense>> approveDetectedExpenseEqualSplit({
+    required String flatId,
+    required Money amount,
+    required String description,
+    required ExpenseCategory category,
+    required String payerMemberId,
+    required List<String> splitMemberIds,
+    DateTime? occurredAt,
+  }) =>
+      createManualExpenseEqualSplit(
+        flatId: flatId,
+        amount: amount,
+        description: description,
+        category: category,
+        payerMemberId: payerMemberId,
+        splitMemberIds: splitMemberIds,
+        occurredAt: occurredAt,
+      );
+
+  @override
+  Future<Result<void>> cancelExpense({
+    required String expenseId,
+    String? reason,
+  }) async =>
+      const Success<void>(null);
+
+  @override
   Future<Result<List<Expense>>> getFlatExpenses(String flatId) async =>
       Success<List<Expense>>(
         _expenses.where((e) => e.flatId == flatId).toList(),

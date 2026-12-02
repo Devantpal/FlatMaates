@@ -202,10 +202,10 @@ void main() {
         ..pending = [
           {
             'id': 'c-ui-1',
-            'packageName': 'com.example.upi',
+            'packageName': 'com.google.android.apps.nbu.paisa.user',
             'notificationKey': 'k-ui-1',
-            'title': 'Payment notification',
-            'text': 'Local candidate text',
+            'title': 'Paid to Rahul',
+            'text': '₹150.00 paid via UPI',
             'postedAtMs': 1700000000000,
             'receivedAtMs': 1700000001000,
           },
@@ -223,15 +223,49 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('App: com.example.upi'), findsOneWidget);
-      expect(find.text('Status: DETECTED'), findsOneWidget);
+      expect(find.text('Google Pay → Rahul'), findsOneWidget);
+      expect(find.text('DETECTED'), findsOneWidget);
       expect(find.text('Ignore'), findsOneWidget);
-      expect(find.text('Mark Reviewed'), findsOneWidget);
-      expect(find.text('Create Expense'), findsNothing);
+      expect(find.text('Review'), findsOneWidget);
 
-      await tester.tap(find.text('Mark Reviewed'));
+      await tester.tap(find.text('Ignore'));
       await tester.pumpAndSettle();
-      expect(find.text('Status: REVIEWED'), findsOneWidget);
+      expect(find.text('IGNORED'), findsOneWidget);
+    });
+
+    testWidgets('Debug test harness injects candidate and Review sheet opens with Shared & Personal actions',
+        (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final platform = _FakeDetectionPlatform();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            androidNotificationDetectionPlatformProvider
+                .overrideWithValue(platform),
+          ],
+          child: const MaterialApp(
+            home: DetectedCandidatesScreen(flatId: 'flat-1'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Debug: Inject Synthetic UPI Candidate'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('₹10.00'), findsOneWidget);
+      expect(find.text('Google Pay → Debug Merchant'), findsOneWidget);
+      expect(find.text('Review'), findsOneWidget);
+
+      await tester.tap(find.text('Review'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Review Payment'), findsOneWidget);
+      expect(find.text('Personal Transaction'), findsOneWidget);
+      expect(find.text('Approve as Shared'), findsOneWidget);
     });
   });
 }

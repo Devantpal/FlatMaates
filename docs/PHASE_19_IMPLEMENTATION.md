@@ -1,0 +1,15 @@
+# FlatMaates — Phase 19 Implementation Summary
+
+## Scope Implemented
+1. **Automatic Biometric App Entry** ([app_lock_gate.dart](file:///p:/Project%2010_FlatMaates/lib/core/security/app_lock_gate.dart)):
+   - Automatically triggers `local_auth` biometric/device-credential prompt on cold launch and background-to-foreground resume when App Lock is enabled.
+   - Prevents duplicate prompts across rebuilds/rotation via `hasAttemptedAutoUnlock`, skips auto-prompt while `authControllerProvider.isLoading` (avoiding OAuth/deep-link races), and falls back to the manual `Unlock` retry button if cancelled or unavailable.
+2. **Direct Dashboard Routing** ([join_flat_screen.dart](file:///p:/Project%2010_FlatMaates/lib/features/flat/presentation/join_flat_screen.dart), [create_flat_screen.dart](file:///p:/Project%2010_FlatMaates/lib/features/flat/presentation/create_flat_screen.dart), [flats_list_screen.dart](file:///p:/Project%2010_FlatMaates/lib/features/flat/presentation/flats_list_screen.dart)):
+   - Flat creation, invite join, and flat selection now route directly to `/flats/:flatId/dashboard`.
+3. **Utility Reminders & Monthly Bill Generation** ([044_phase19_utility_reminders_and_monthly_gen.sql](file:///p:/Project%2010_FlatMaates/supabase/migrations/044_phase19_utility_reminders_and_monthly_gen.sql), [utilities_screen.dart](file:///p:/Project%2010_FlatMaates/lib/features/bills/presentation/utilities_screen.dart)):
+   - Added `reminder_days_before` (0–30 days, default 3) to `public.recurring_bills` and `UtilitiesScreen`.
+   - Added idempotent, concurrency-safe `public._generate_monthly_bill_instances` and OWNER/ADMIN RPC `public.generate_flat_monthly_bills` creating `PENDING` `bill_instances` (`ON CONFLICT (recurring_bill_id, billing_month) DO NOTHING`), clamping `due_day` to month length, and notifying flat OWNER/ADMINs.
+   - Updated `public._run_bill_due_reminders` to honor per-utility `reminder_days_before` with due-in-N-days / due-today notifications.
+4. **High-Precision Local Transaction Detection** ([FlatMaatesNotificationListenerService.kt](file:///p:/Project%2010_FlatMaates/android/app/src/main/kotlin/com/flatmaates/flatmaates/FlatMaatesNotificationListenerService.kt), [payment_notification_parser.dart](file:///p:/Project%2010_FlatMaates/lib/features/expense_detection/domain/payment_notification_parser.dart), [detected_candidates_screen.dart](file:///p:/Project%2010_FlatMaates/lib/features/expense_detection/presentation/detected_candidates_screen.dart)).
+5. **Per-Counterparty Personal Accounting & Complete History** ([personal_counterparty_calculator.dart](file:///p:/Project%2010_FlatMaates/lib/features/personal_ledger/domain/personal_counterparty_calculator.dart), [personal_ledger_screen.dart](file:///p:/Project%2010_FlatMaates/lib/features/personal_ledger/presentation/personal_ledger_screen.dart)).
+6. **PDF Generation & Sharing Preserved**: Shared, Personal, and Analytics PDFs verified across arbitrary periods via `StatementShareService` (`content://` FileProvider).

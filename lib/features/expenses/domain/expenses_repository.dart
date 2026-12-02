@@ -12,6 +12,30 @@ abstract interface class ExpensesRepository {
     String? payerMemberId,
   });
 
+  /// Creates an official manual expense with automatic server-side equal split
+  /// and ledger posting (bypasses approval queue).
+  Future<Result<Expense>> createManualExpenseEqualSplit({
+    required String flatId,
+    required Money amount,
+    required String description,
+    required ExpenseCategory category,
+    required String payerMemberId,
+    required List<String> splitMemberIds,
+    DateTime? occurredAt,
+  });
+
+  /// Approves a detected notification candidate and atomically posts the
+  /// official equal-split expense + approved draft provenance.
+  Future<Result<Expense>> approveDetectedExpenseEqualSplit({
+    required String flatId,
+    required Money amount,
+    required String description,
+    required ExpenseCategory category,
+    required String payerMemberId,
+    required List<String> splitMemberIds,
+    DateTime? occurredAt,
+  });
+
   Future<Result<Expense>> createOfficialExpense({
     required String flatId,
     String? paymentEventId,
@@ -21,5 +45,10 @@ abstract interface class ExpensesRepository {
     required String description,
     required ExpenseCategory category,
     required DateTime occurredAt,
+  });
+
+  Future<Result<void>> cancelExpense({
+    required String expenseId,
+    String? reason,
   });
 }

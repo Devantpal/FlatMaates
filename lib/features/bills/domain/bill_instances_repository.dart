@@ -23,6 +23,15 @@ abstract interface class BillInstancesRepository {
     DateTime? paidAt,
   });
 
+  /// Atomically marks a utility bill instance PAID and posts the single
+  /// official equal-split expense to the shared flat ledger.
+  Future<Result<void>> markPaidWithExpense({
+    required String instanceId,
+    required Money actualAmount,
+    String? payerMemberId,
+    DateTime? paidAt,
+  });
+
   Future<Result<BillInstance>> updateStatus({
     required String instanceId,
     required BillInstanceStatus status,

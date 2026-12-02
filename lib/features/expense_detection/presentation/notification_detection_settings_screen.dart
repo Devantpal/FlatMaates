@@ -2,14 +2,76 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/constants/build_variant.dart';
 import '../domain/detected_notification_candidate.dart';
 import '../providers/expense_detection_providers.dart';
 
-class NotificationDetectionSettingsScreen extends ConsumerWidget {
+class NotificationDetectionSettingsScreen extends ConsumerStatefulWidget {
   const NotificationDetectionSettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NotificationDetectionSettingsScreen> createState() =>
+      _NotificationDetectionSettingsScreenState();
+}
+
+class _NotificationDetectionSettingsScreenState
+    extends ConsumerState<NotificationDetectionSettingsScreen>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.invalidate(notificationAccessStatusProvider);
+      ref.invalidate(detectionEnabledProvider);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final capability = ref.watch(detectionCapabilityProvider);
+    if (!capability.isNotificationListenerAvailable) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Notification Detection')),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: const [
+            Card(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Payment detection is unavailable in this Test build.',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    SizedBox(height: 10),
+                    Text(
+                      'The production FlatMaates app uses Android Notification Listener to detect supported payment notifications locally on the device.',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     final accessAsync = ref.watch(notificationAccessStatusProvider);
     final enabledAsync = ref.watch(detectionEnabledProvider);
     final actionState = ref.watch(expenseDetectionControllerProvider);
@@ -62,10 +124,15 @@ class NotificationDetectionSettingsScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    '• Why it is required: Allows FlatMaates to capture incoming notification candidates on-device.\n'
-                    '• Local-only processing: Raw notification titles and text stay strictly on your device and are never uploaded to Supabase.\n'
-                    '• Revocable anytime: You can revoke notification access in Android System Settings at any time.\n'
-                    '• You stay in control: Detection never creates expenses or ledger entries automatically.',
+                    'FlatMaates can read selected device notifications to help '
+                    'identify possible shared expenses.\n\n'
+                    '• Local-only processing: Notification content is processed '
+                    'locally on your device. FlatMaates does not upload raw '
+                    'notification content to the server.\n'
+                    '• Revocable anytime: You can disable this anytime in '
+                    'Settings or Android System Settings.\n'
+                    '• You stay in control: Detection never creates expenses or '
+                    'ledger entries automatically.',
                   ),
                   const SizedBox(height: 16),
                   Wrap(

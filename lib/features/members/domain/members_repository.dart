@@ -17,5 +17,5 @@ abstract interface class MembersRepository {
 
   Future<Result<void>> leaveFlat(String flatId);
 
-  Future<Result<void>> removeMember(String memberId);
+  Future<Result<void>> removeMember(String memberId, {String? reason});
 }

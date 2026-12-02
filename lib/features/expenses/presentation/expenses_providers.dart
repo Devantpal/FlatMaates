@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/bootstrap/providers.dart';
 import '../../../core/errors/app_failure.dart';
 import '../../../core/utils/money.dart';
+import '../../flat_dashboard/presentation/flat_dashboard_providers.dart';
+import '../../settlements/presentation/member_outstanding_balances_providers.dart';
 import '../data/supabase_expenses_repository.dart';
 import '../domain/expense_draft_models.dart';
 import '../domain/expense_models.dart';
@@ -100,6 +102,31 @@ class ExpensesController extends Notifier<ExpensesActionState> {
       onFailure: (failure) {
         state = state.copyWith(isLoading: false, failure: failure);
         return null;
+      },
+    );
+  }
+
+  Future<bool> cancelExpense({
+    required String flatId,
+    required String expenseId,
+    String? reason,
+  }) async {
+    state = state.copyWith(isLoading: true, clearFailure: true);
+    final res = await ref.read(expensesRepositoryProvider).cancelExpense(
+          expenseId: expenseId,
+          reason: reason,
+        );
+    return res.fold(
+      onSuccess: (_) {
+        state = state.copyWith(isLoading: false, clearFailure: true);
+        ref.invalidate(flatExpensesProvider(flatId));
+        ref.invalidate(flatDashboardProvider(flatId));
+        ref.invalidate(outstandingBalancesForFlatProvider(flatId));
+        return true;
+      },
+      onFailure: (failure) {
+        state = state.copyWith(isLoading: false, failure: failure);
+        return false;
       },
     );
   }

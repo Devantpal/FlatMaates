@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FlatMaates — Privacy Policy</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --fg: #111827;
+        --muted: #4b5563;
+        --border: #e5e7eb;
+        --card: #f9fafb;
+        --accent: #0f766e;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0b0f17;
+          --fg: #f3f4f6;
+          --muted: #9ca3af;
+          --border: #1f2937;
+          --card: #111827;
+          --accent: #2dd4bf;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 24px 16px 64px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          Helvetica, Arial, sans-serif;
+        line-height: 1.65;
+        background: var(--bg);
+        color: var(--fg);
+      }
+      main {
+        max-width: 780px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 1.9rem;
+        margin-bottom: 0.35rem;
+      }
+      h2 {
+        font-size: 1.25rem;
+        margin-top: 2rem;
+        padding-top: 1rem;
+        border-top: 1px solid var(--border);
+      }
+      h3 {
+        font-size: 1.05rem;
+        margin-top: 1.25rem;
+      }
+      p,
+      li {
+        color: var(--fg);
+      }
+      .meta {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 14px 16px;
+        margin: 16px 0 24px;
+        font-size: 0.95rem;
+        color: var(--muted);
+      }
+      a {
+        color: var(--accent);
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.9em;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>FlatMaates Privacy Policy</h1>
+      <div class="meta">
+        <strong>Effective Date:</strong> December 2, 2026<br />
+        <strong>Application:</strong> FlatMaates (<code>com.flatmaates.flatmaates</code>)<br />
+        <strong>Contact:</strong>
+        <a href="mailto:support@flatmaates.app">support@flatmaates.app</a>
+      </div>
+
+      <p>
+        FlatMaates is a shared household expense, personal ledger, utility
+        tracking, and monthly statement application for flatmates. This Privacy
+        Policy explains what information FlatMaates collects, how it is
+        processed and stored, how optional on-device features work, and what
+        rights you have over your data.
+      </p>
+
+      <h2>1. Information We Collect and Process</h2>
+
+      <h3>Account and Authentication Data</h3>
+      <ul>
+        <li>
+          <strong>Email address and credentials:</strong> Used to register,
+          sign in, and authenticate your session via Supabase Auth
+          (email/password authentication).
+        </li>
+        <li>
+          <strong>Profile display metadata:</strong> Used to identify you to
+          members of the flats you create or join.
+        </li>
+      </ul>
+
+      <h3>Flat, Membership, and Household Financial Data</h3>
+      <p>
+        When you create or join a flat, the following data is stored in our
+        Supabase backend (PostgreSQL with Row-Level Security):
+      </p>
+      <ul>
+        <li>
+          <strong>Flat &amp; member information:</strong> Flat name, invite
+          code, membership status, and member roles.
+        </li>
+        <li>
+          <strong>Shared expenses &amp; splits:</strong> Expense title, amount,
+          payer, split breakdown, category, timestamps, and cancellation/void
+          audit status.
+        </li>
+        <li>
+          <strong>Personal transactions &amp; repayments:</strong> 1-on-1
+          personal ledger entries, counterparty references, repayment records,
+          and derived balances.
+        </li>
+        <li>
+          <strong>Settlements &amp; utility bills:</strong> Settlement history,
+          recurring utility schedules, bill instances, and reminders.
+        </li>
+        <li>
+          <strong>Monthly statements:</strong> Generated monthly statement
+          summaries for shared and personal activity.
+        </li>
+      </ul>
+
+      <h3>PDF Generation and Email Statement Delivery</h3>
+      <ul>
+        <li>
+          <strong>PDF generation:</strong> Shared, Personal, and Analytics PDF
+          statements are generated on-demand from your authorized data for local
+          viewing or sharing.
+        </li>
+        <li>
+          <strong>Email statement delivery:</strong> When you explicitly request
+          an email statement, a Supabase Edge Function sends the statement via
+          Resend (<code>statements@heartlyf.in</code>) to the authorized
+          recipient email address and records delivery metadata for auditability.
+        </li>
+      </ul>
+
+      <h3>Optional Notification-Based Payment Detection (Android)</h3>
+      <p>
+        FlatMaates offers an optional Android Notification Listener feature to
+        help detect payment notifications from configured supported apps and
+        notification formats (selected UPI, bank, SMS messaging, e-commerce, and
+        messaging apps).
+      </p>
+      <ul>
+        <li>
+          <strong>Permission &amp; control:</strong> Notification Access is
+          disabled by default, requires your explicit permission in Android
+          System Settings, and can be revoked at any time.
+        </li>
+        <li>
+          <strong>Local-only raw processing:</strong> Notification content is
+          filtered and parsed locally on your device and stored only in an
+          on-device SQLite store. Raw notification content is never uploaded to
+          FlatMaates servers.
+        </li>
+        <li>
+          <strong>Manual approval required:</strong> Detection never creates
+          expenses automatically. Financial records are synchronized to Supabase
+          only after you review and approve/convert a candidate.
+        </li>
+      </ul>
+
+      <h3>Biometric / Device Credential App Lock</h3>
+      <p>
+        Optional biometric or device-credential app lock is handled entirely by
+        Android's system authentication prompt on your device. FlatMaates never
+        accesses, receives, or stores your fingerprint, face data, or device
+        PIN.
+      </p>
+
+      <h2>2. How We Use Information</h2>
+      <ul>
+        <li>Authenticate your account and enforce flat access controls.</li>
+        <li>
+          Compute shared balances, personal counterparty balances, settlements,
+          and utility reminders.
+        </li>
+        <li>
+          Generate PDF reports and deliver statement emails at your request.
+        </li>
+        <li>
+          Provide optional local-only payment candidate detection on your
+          device.
+        </li>
+        <li>Maintain auditable financial records and prevent tampering.</li>
+      </ul>
+      <p>
+        FlatMaates does not sell personal data, does not display ads, and does
+        not include third-party advertising SDKs.
+      </p>
+
+      <h2>3. Third-Party Services</h2>
+      <ul>
+        <li>
+          <strong>Supabase:</strong> Authentication, PostgreSQL database,
+          Realtime synchronization, and Edge Functions.
+        </li>
+        <li>
+          <strong>Resend:</strong> Transactional email delivery for user-initiated
+          monthly statement emails.
+        </li>
+      </ul>
+
+      <h2>4. Security Practices</h2>
+      <ul>
+        <li>
+          All network communication uses encrypted HTTPS/TLS; cleartext HTTP
+          traffic is disabled.
+        </li>
+        <li>
+          PostgreSQL Row-Level Security (RLS) restricts access strictly to
+          authorized flat members and owners.
+        </li>
+        <li>
+          Android cloud auto-backup of app-private storage is disabled
+          (<code>allowBackup="false"</code>).
+        </li>
+      </ul>
+
+      <h2>5. Data Retention, Deletion, and Your Rights</h2>
+      <p>
+        Account and flat records are retained while your account and flat
+        memberships are active. On-device notification candidates remain on your
+        device until ignored, cleared, or uninstalled. You may export your
+        statements as PDFs, disable optional permissions at any time, or request
+        account deletion by contacting
+        <a href="mailto:support@flatmaates.app">support@flatmaates.app</a>.
+      </p>
+
+      <h2>6. Children's Privacy</h2>
+      <p>
+        FlatMaates is not directed to children under 13 (or the applicable age
+        of digital consent in your jurisdiction).
+      </p>
+
+      <h2>7. Contact</h2>
+      <p>
+        For privacy inquiries or data deletion requests, contact
+        <a href="mailto:support@flatmaates.app">support@flatmaates.app</a>.
+      </p>
+    </main>
+  </body>
+</html>

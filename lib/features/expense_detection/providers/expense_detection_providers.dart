@@ -7,9 +7,15 @@ import '../data/method_channel_notification_detection_platform.dart';
 import '../domain/android_notification_detection_platform.dart';
 import '../domain/detected_notification_candidate.dart';
 
-final androidNotificationDetectionPlatformProvider =
+final Provider<AndroidNotificationDetectionPlatform>
+    androidNotificationDetectionPlatformProvider =
     Provider<AndroidNotificationDetectionPlatform>((ref) {
-  return const MethodChannelNotificationDetectionPlatform();
+  final platform = MethodChannelNotificationDetectionPlatform();
+  platform.setOnCandidateDetected(() {
+    ref.invalidate(detectedCandidatesProvider);
+  });
+  ref.onDispose(() => platform.setOnCandidateDetected(null));
+  return platform;
 });
 
 final detectedCandidatesRepositoryProvider =
@@ -101,6 +107,21 @@ class ExpenseDetectionController extends Notifier<ExpenseDetectionActionState> {
     final res = await ref
         .read(detectedCandidatesRepositoryProvider)
         .markReviewed(candidateId);
+    res.fold(
+      onSuccess: (_) {
+        state = const ExpenseDetectionActionState();
+        ref.invalidate(detectedCandidatesProvider);
+      },
+      onFailure: (failure) {
+        state = ExpenseDetectionActionState(failure: failure);
+      },
+    );
+  }
+
+  Future<void> markApproved(String candidateId) async {
+    final res = await ref
+        .read(detectedCandidatesRepositoryProvider)
+        .markApproved(candidateId);
     res.fold(
       onSuccess: (_) {
         state = const ExpenseDetectionActionState();

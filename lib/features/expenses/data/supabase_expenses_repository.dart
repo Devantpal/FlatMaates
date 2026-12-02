@@ -18,7 +18,7 @@ final class SupabaseExpensesRepository implements ExpensesRepository {
   final AppDatabase? _db;
 
   static const _selectCols =
-      'id, flat_id, expense_draft_id, payment_event_id, bill_instance_id, created_by, payer_member_id, amount_paise, description, category, occurred_at, created_at, updated_at';
+      'id, flat_id, expense_draft_id, payment_event_id, bill_instance_id, created_by, payer_member_id, amount_paise, description, category, occurred_at, created_at, updated_at, status, cancelled_at, cancelled_by, cancellation_reason';
 
   @override
   Future<Result<List<Expense>>> getFlatExpenses(String flatId) async {
@@ -95,6 +95,113 @@ final class SupabaseExpensesRepository implements ExpensesRepository {
           st,
           context: 'createOfficialExpenseFromApprovedDraft',
           fallbackMessage: 'Unable to create official expense from draft.',
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<Result<Expense>> createManualExpenseEqualSplit({
+    required String flatId,
+    required Money amount,
+    required String description,
+    required ExpenseCategory category,
+    required String payerMemberId,
+    required List<String> splitMemberIds,
+    DateTime? occurredAt,
+  }) async =>
+      _postEqualSplitRpc(
+        rpcName: 'create_manual_expense_equal_split',
+        flatId: flatId,
+        amount: amount,
+        description: description,
+        category: category,
+        payerMemberId: payerMemberId,
+        splitMemberIds: splitMemberIds,
+        occurredAt: occurredAt,
+      );
+
+  @override
+  Future<Result<Expense>> approveDetectedExpenseEqualSplit({
+    required String flatId,
+    required Money amount,
+    required String description,
+    required ExpenseCategory category,
+    required String payerMemberId,
+    required List<String> splitMemberIds,
+    DateTime? occurredAt,
+  }) async =>
+      _postEqualSplitRpc(
+        rpcName: 'approve_detected_expense_equal_split',
+        flatId: flatId,
+        amount: amount,
+        description: description,
+        category: category,
+        payerMemberId: payerMemberId,
+        splitMemberIds: splitMemberIds,
+        occurredAt: occurredAt,
+      );
+
+  Future<Result<Expense>> _postEqualSplitRpc({
+    required String rpcName,
+    required String flatId,
+    required Money amount,
+    required String description,
+    required ExpenseCategory category,
+    required String payerMemberId,
+    required List<String> splitMemberIds,
+    DateTime? occurredAt,
+  }) async {
+    final effectiveAt = (occurredAt ?? DateTime.now().toUtc()).toUtc();
+    final check = ExpenseValidators.validateCreate(
+      amount: amount,
+      description: description,
+      occurredAt: effectiveAt,
+    );
+    if (check.isFailure) return Failure<Expense>(check.failureOrNull!);
+
+    if (splitMemberIds.isEmpty) {
+      return const Failure<Expense>(
+        ValidationError(
+          userMessage: 'Select at least one member to split with.',
+          developerMessage: 'splitMemberIds is empty',
+        ),
+      );
+    }
+
+    final client = _client;
+    if (client == null) {
+      return Failure<Expense>(
+        AuthenticationError(
+          userMessage: 'Please sign in to record an expense.',
+          developerMessage: 'SupabaseClient is null in $rpcName',
+        ),
+      );
+    }
+
+    try {
+      final res = await client.rpc(
+        rpcName,
+        params: {
+          'p_flat_id': flatId,
+          'p_amount_paise': amount.paise,
+          'p_description': description.trim(),
+          'p_category': category.dbValue,
+          'p_payer_member_id': payerMemberId,
+          'p_split_member_ids': splitMemberIds,
+          'p_occurred_at': effectiveAt.toIso8601String(),
+        },
+      );
+      final mapped = _mapExpense(Map<String, dynamic>.from(res as Map));
+      if (mapped.isSuccess) await _cacheExpenses([mapped.valueOrNull!]);
+      return mapped;
+    } catch (e, st) {
+      return Failure<Expense>(
+        SupabaseErrorMapper.map(
+          e,
+          st,
+          context: rpcName,
+          fallbackMessage: 'Unable to record expense right now.',
         ),
       );
     }
@@ -180,8 +287,50 @@ final class SupabaseExpensesRepository implements ExpensesRepository {
         occurredAt: DateTime.parse(row['occurred_at'] as String),
         createdAt: DateTime.parse(row['created_at'] as String),
         updatedAt: DateTime.parse(row['updated_at'] as String),
+        status: ExpenseStatus.fromDbValue(row['status'] as String?),
+        cancelledAt: row['cancelled_at'] == null
+            ? null
+            : DateTime.parse(row['cancelled_at'] as String),
+        cancelledBy: row['cancelled_by'] as String?,
+        cancellationReason: row['cancellation_reason'] as String?,
       ),
     );
+  }
+
+  @override
+  Future<Result<void>> cancelExpense({
+    required String expenseId,
+    String? reason,
+  }) async {
+    final client = _client;
+    if (client == null) {
+      return const Failure<void>(
+        AuthenticationError(
+          userMessage: 'Backend is not configured.',
+          developerMessage: 'SupabaseClient is null in cancelExpense',
+        ),
+      );
+    }
+
+    try {
+      await client.rpc(
+        'cancel_expense',
+        params: {
+          'p_expense_id': expenseId,
+          'p_reason': reason?.trim(),
+        },
+      );
+      return const Success<void>(null);
+    } catch (e, st) {
+      return Failure<void>(
+        SupabaseErrorMapper.map(
+          e,
+          st,
+          context: 'cancelExpense',
+          fallbackMessage: 'Unable to cancel expense.',
+        ),
+      );
+    }
   }
 
   Future<void> _cacheExpenses(List<Expense> expenses) async {

@@ -28,7 +28,7 @@ class _JoinFlatScreenState extends ConsumerState<JoinFlatScreen> {
         .read(flatControllerProvider.notifier)
         .joinFlatWithInvite(_codeController.text);
     if (!mounted || joined == null) return;
-    context.go('/flats/${joined.flatId}');
+    context.go('/flats/${joined.flatId}/dashboard');
   }
 
   @override

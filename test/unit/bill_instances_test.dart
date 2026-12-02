@@ -20,6 +20,15 @@ class _FakeBillInstancesRepo implements BillInstancesRepository {
       );
 
   @override
+  Future<Result<void>> markPaidWithExpense({
+    required String instanceId,
+    required Money actualAmount,
+    String? payerMemberId,
+    DateTime? paidAt,
+  }) async =>
+      const Success<void>(null);
+
+  @override
   Future<Result<BillInstance>> createBillInstance({
     required String flatId,
     required String recurringBillId,

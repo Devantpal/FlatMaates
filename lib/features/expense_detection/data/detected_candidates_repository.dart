@@ -6,6 +6,7 @@ import '../../../data/local/database.dart'
     hide DetectedNotificationCandidate;
 import '../domain/android_notification_detection_platform.dart';
 import '../domain/detected_notification_candidate.dart';
+import '../domain/payment_notification_parser.dart';
 
 /// Local-only repository for detected Android notification candidates.
 ///
@@ -58,6 +59,37 @@ final class DetectedCandidatesRepository {
             ..limit(1))
           .getSingleOrNull();
       if (existing != null) return false;
+
+      // Semantic deduplication for duplicate notifications of the same payment
+      // (e.g. same transaction reference or same source+amount+direction within 90s).
+      final incomingParsed = PaymentNotificationParser.parse(candidate);
+      final windowStart =
+          candidate.postedAt.subtract(const Duration(seconds: 90));
+      final windowEnd = candidate.postedAt.add(const Duration(seconds: 90));
+      final nearby = await (_db.select(_db.detectedNotificationCandidates)
+            ..where((t) =>
+                t.postedAt.isBetweenValues(windowStart, windowEnd))
+            ..limit(25))
+          .get();
+
+      for (final row in nearby) {
+        final existingParsed = PaymentNotificationParser.parseRaw(
+          packageName: row.packageName,
+          title: row.title,
+          text: row.body,
+        );
+        if (incomingParsed.transactionRef != null &&
+            existingParsed.transactionRef != null &&
+            incomingParsed.transactionRef == existingParsed.transactionRef) {
+          return false;
+        }
+        if (row.packageName == candidate.packageName &&
+            incomingParsed.amountPaise != null &&
+            existingParsed.amountPaise == incomingParsed.amountPaise &&
+            incomingParsed.direction == existingParsed.direction) {
+          return false;
+        }
+      }
 
       await _db.into(_db.detectedNotificationCandidates).insert(
             DetectedNotificationCandidatesCompanion.insert(
@@ -125,6 +157,9 @@ final class DetectedCandidatesRepository {
 
   Future<Result<void>> markReviewed(String candidateId) =>
       _updateStatus(candidateId, DetectedCandidateStatus.reviewed);
+
+  Future<Result<void>> markApproved(String candidateId) =>
+      _updateStatus(candidateId, DetectedCandidateStatus.approved);
 
   Future<Result<void>> _updateStatus(
     String candidateId,

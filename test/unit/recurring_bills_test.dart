@@ -25,6 +25,7 @@ class _FakeRecurringBillsRepo implements RecurringBillsRepository {
     required Money expectedAmount,
     BillFrequency frequency = BillFrequency.monthly,
     required int dueDay,
+    int reminderDaysBefore = 3,
   }) async {
     final check = RecurringBillValidators.validateInput(
       name: name,
@@ -63,6 +64,7 @@ class _FakeRecurringBillsRepo implements RecurringBillsRepository {
     Money? expectedAmount,
     BillFrequency? frequency,
     int? dueDay,
+    int? reminderDaysBefore,
     bool? active,
   }) async {
     final idx = _bills.indexWhere((b) => b.id == billId);

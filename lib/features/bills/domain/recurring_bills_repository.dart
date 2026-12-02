@@ -13,6 +13,7 @@ abstract interface class RecurringBillsRepository {
     required Money expectedAmount,
     BillFrequency frequency = BillFrequency.monthly,
     required int dueDay,
+    int reminderDaysBefore = 3,
   });
 
   Future<Result<RecurringBill>> updateBill({
@@ -22,6 +23,7 @@ abstract interface class RecurringBillsRepository {
     Money? expectedAmount,
     BillFrequency? frequency,
     int? dueDay,
+    int? reminderDaysBefore,
     bool? active,
   });
 

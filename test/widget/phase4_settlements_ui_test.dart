@@ -100,7 +100,8 @@ class _FakeMembersRepo implements MembersRepository {
   Future<Result<void>> leaveFlat(String flatId) => throw UnimplementedError();
 
   @override
-  Future<Result<void>> removeMember(String memberId) => throw UnimplementedError();
+  Future<Result<void>> removeMember(String memberId, {String? reason}) =>
+      throw UnimplementedError();
 
   @override
   Future<Result<void>> transferOwnership({required String flatId, required String targetMemberId}) =>
@@ -419,9 +420,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Member A → Owner B'), findsOneWidget);
-    expect(find.text('₹600.00'), findsOneWidget);
-    expect(find.text('Complete'), findsOneWidget);
-    expect(find.text('Cancel'), findsOneWidget);
+    expect(find.text('₹600'), findsOneWidget);
+    expect(find.text('Verify'), findsOneWidget);
+    expect(find.text('Reject'), findsOneWidget);
   });
 
   testWidgets('FlatBalancesScreen shows Suggested Settlements and navigates with prefill', (

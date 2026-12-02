@@ -62,3 +62,10 @@ Local sensitive preferences or tokens use `FlutterSecureStorageService`. Raw SMS
 - **Phase 4.1 Derived Member Balances (`022_member_balances.sql`)**:
   - `public.member_balances` is a read-only PostgreSQL `VIEW` configured with `security_invoker = true` so underlying `flat_members` and `ledger_entries` RLS policies enforce strict tenant isolation.
   - Only `SELECT` is granted to `authenticated` (`anon` has no access; no `INSERT`/`UPDATE`/`DELETE`).
+- **Phase 11 Atomic Equal-Split RPCs & App Lock (`038`–`039`, `AppLockGate`)**:
+  - `create_manual_expense_equal_split`, `approve_detected_expense_equal_split`, and `mark_bill_instance_paid_with_expense` are `SECURITY DEFINER` with `SET search_path = public, pg_temp`, enforcing active flat membership, integer paise remainder distribution, zero-sum immutable `ledger_entries`, and `audit_logs`.
+  - `AppLockGate` protects opened/resumed sessions via Android `BiometricPrompt` / device credentials (`local_auth`) without storing biometrics or secrets.
+  - `flatRealtimeSyncProvider` uses `supabase_realtime` only as an invalidation trigger — clients never compute or trust balances from realtime payloads.
+- **Phase 12 Biometric Lifecycle & OAuth Hardening**:
+  - `AppLockGate` guards against `BiometricPrompt` lifecycle pause/resume re-locking while maintaining immediate lock-state reset on sign-out.
+  - `SupabaseAuthRepository._mapUser()` safely maps OAuth `name` metadata without altering `auth.uid()`-based RLS.

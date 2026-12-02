@@ -31,7 +31,7 @@ class _CreateFlatScreenState extends ConsumerState<CreateFlatScreen> {
           description: _descriptionController.text,
         );
     if (!mounted || created == null) return;
-    context.go('/flats/${created.id}');
+    context.go('/flats/${created.id}/dashboard');
   }
 
   @override

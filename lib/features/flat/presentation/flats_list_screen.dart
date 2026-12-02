@@ -121,7 +121,7 @@ class FlatsListScreen extends ConsumerWidget {
                         ? Text('Status: ${flat.status.dbValue}')
                         : Text(flat.description!),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.push('/flats/${flat.id}'),
+                    onTap: () => context.push('/flats/${flat.id}/dashboard'),
                   ),
                 );
               },

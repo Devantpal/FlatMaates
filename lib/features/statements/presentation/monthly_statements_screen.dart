@@ -3,14 +3,30 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/errors/app_failure.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_radius.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../shared/utils/app_formatters.dart';
+import '../../../shared/widgets/app_avatar.dart';
+import '../../../shared/widgets/app_bottom_nav.dart';
+import '../../../shared/widgets/app_button.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_scaffold.dart';
+import '../../../shared/widgets/app_section_header.dart';
+import '../../../shared/widgets/app_states.dart';
 import '../../auth/presentation/auth_providers.dart';
+import '../../flat/presentation/flat_providers.dart';
+import '../../flat_dashboard/presentation/flat_dashboard_providers.dart';
 import '../../members/domain/membership_models.dart';
 import '../../members/presentation/members_providers.dart';
-import '../domain/canonical_statement_dto.dart';
+import '../../settlements/domain/member_outstanding_balance_models.dart';
+import '../../settlements/presentation/member_outstanding_balances_providers.dart';
 import '../domain/monthly_closing_run.dart';
 import '../domain/monthly_statement_models.dart';
+import '../export/flat_reports_export_controller.dart';
 import 'monthly_statements_provider.dart';
 
+/// Reference Page 15: Monthly Statements screen.
 class MonthlyStatementsScreen extends ConsumerStatefulWidget {
   const MonthlyStatementsScreen({
     required this.flatId,
@@ -46,6 +62,11 @@ class _MonthlyStatementsScreenState
     final membersAsync = ref.watch(flatMembersProvider(widget.flatId));
     final actionState = ref.watch(monthlyStatementsControllerProvider);
     final currentUserId = ref.watch(authStateStreamProvider).value?.id;
+    final flat = ref.watch(flatDetailProvider(widget.flatId)).value;
+    final summary = ref.watch(flatDashboardProvider(widget.flatId)).value;
+    final balances =
+        ref.watch(outstandingBalancesForFlatProvider(widget.flatId)).value ??
+            const <MemberOutstandingBalance>[];
 
     final members = membersAsync.value ?? const <FlatMember>[];
     final currentMember = members
@@ -54,32 +75,29 @@ class _MonthlyStatementsScreenState
     final canManageStatements =
         currentMember != null && currentMember.role.canManageMembers;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Monthly Statements')),
+    final monthChoices = <BillingMonth>[
+      _selectedMonth,
+      _selectedMonth.previous(),
+      _selectedMonth.previous().previous(),
+    ];
+
+    return AppScaffold(
+      flatId: widget.flatId,
+      title: 'Statements',
+      showBack: true,
+      currentTab: AppNavTab.hub,
       body: statementsAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const AppLoadingState(itemCount: 3),
         error: (err, _) {
           final msg = err is AppFailure
               ? err.userMessage
               : 'Unable to load monthly statements.';
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(msg, textAlign: TextAlign.center),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: () {
-                      ref.invalidate(flatStatementsProvider(widget.flatId));
-                      ref.invalidate(flatMembersProvider(widget.flatId));
-                    },
-                    child: const Text('Retry'),
-                  ),
-                ],
-              ),
-            ),
+          return AppErrorState(
+            message: msg,
+            onRetry: () {
+              ref.invalidate(flatStatementsProvider(widget.flatId));
+              ref.invalidate(flatMembersProvider(widget.flatId));
+            },
           );
         },
         data: (statements) {
@@ -92,423 +110,528 @@ class _MonthlyStatementsScreenState
               .where((r) => r.billingMonth == _selectedMonth)
               .firstOrNull;
 
+          final totalSpendPaise = selectedStmt?.totalExpense.paise ??
+              summary?.currentMonthExpensePaise ??
+              0;
+          final closingBalPaise = summary?.sharedBalancePaise ?? 0;
+          final balMap = {
+            for (final b in balances) b.memberId: b.outstandingBalancePaise,
+          };
+
           return RefreshIndicator(
             onRefresh: () async {
               ref.invalidate(flatStatementsProvider(widget.flatId));
               ref.invalidate(flatClosingRunsProvider(widget.flatId));
             },
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.pageHorizontal,
+                14,
+                AppSpacing.pageHorizontal,
+                24,
+              ),
               children: [
-                _MonthSelectorCard(
-                  selectedMonth: _selectedMonth,
-                  onPrevious: () => setState(
-                    () => _selectedMonth = _selectedMonth.previous(),
+                Text(
+                  'Monthly Statements',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.3,
+                    color: AppColors.textPrimaryOf(context),
                   ),
-                  onNext: () => setState(
-                    () => _selectedMonth = _selectedMonth.next(),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '${flat?.name ?? summary?.flatName ?? 'Flat'} · ${_selectedMonth.value}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textMutedOf(context),
                   ),
                 ),
                 const SizedBox(height: 12),
-                _MonthlyClosingCard(
-                  month: _selectedMonth,
-                  statement: selectedStmt,
-                  run: selectedRun,
-                  canManageStatements: canManageStatements,
-                  isSubmitting: actionState.isSubmitting,
-                  nowUtc: widget.nowUtc,
-                  onCloseMonth: () => ref
-                      .read(monthlyStatementsControllerProvider.notifier)
-                      .closeMonth(
-                        flatId: widget.flatId,
-                        billingMonth: _selectedMonth,
+
+                // Controls Row: Month Dropdown, CSV, PDF
+                Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        height: 40,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceOf(context),
+                          borderRadius: AppRadius.button,
+                          border: Border.all(color: AppColors.borderOf(context)),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<BillingMonth>(
+                            value: _selectedMonth,
+                            isExpanded: true,
+                            icon: const Icon(Icons.keyboard_arrow_down, size: 18),
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimaryOf(context),
+                            ),
+                            items: monthChoices
+                                .map(
+                                  (m) => DropdownMenuItem(
+                                    value: m,
+                                    child: Text(
+                                      AppFormatters.monthLabel(m.value),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (m) {
+                              if (m != null) {
+                                setState(() => _selectedMonth = m);
+                              }
+                            },
+                          ),
+                        ),
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: AppButton(
+                        label: 'CSV',
+                        icon: Icons.download_outlined,
+                        variant: AppButtonVariant.secondary,
+                        height: 40,
+                        onPressed: selectedStmt != null
+                            ? () => context.push(
+                                  '/flats/${widget.flatId}/statements/${_selectedMonth.value}',
+                                )
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: AppButton(
+                        label: 'PDF',
+                        icon: Icons.print_outlined,
+                        height: 40,
+                        onPressed: () {
+                          if (selectedStmt != null) {
+                            context.push(
+                              '/flats/${widget.flatId}/statements/${_selectedMonth.value}',
+                            );
+                          } else if (canManageStatements) {
+                            ref
+                                .read(
+                                    monthlyStatementsControllerProvider.notifier)
+                                .generateStatement(
+                                  flatId: widget.flatId,
+                                  billingMonth: _selectedMonth,
+                                );
+                          }
+                        },
+                      ),
+                    ),
+                  ],
                 ),
                 if (actionState.failure != null) ...[
                   const SizedBox(height: 12),
-                  Card(
-                    color: Theme.of(context).colorScheme.errorContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Text(
-                        actionState.failure!.userMessage,
-                        style: TextStyle(
-                          color:
-                              Theme.of(context).colorScheme.onErrorContainer,
-                        ),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.errorSurface,
+                      borderRadius: AppRadius.input,
+                      border: Border.all(color: AppColors.errorBorder),
+                    ),
+                    child: Text(
+                      actionState.failure!.userMessage,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.error,
                       ),
                     ),
                   ),
                 ],
-                const SizedBox(height: 12),
-                _SelectedMonthCard(
-                  flatId: widget.flatId,
-                  month: _selectedMonth,
-                  statement: selectedStmt,
-                  canManageStatements: canManageStatements,
-                  isSubmitting: actionState.isSubmitting,
-                  onGenerate: () => ref
-                      .read(monthlyStatementsControllerProvider.notifier)
-                      .generateStatement(
-                        flatId: widget.flatId,
-                        billingMonth: _selectedMonth,
+                const SizedBox(height: 14),
+
+                // 2 Summary Cards: Total Flat Spend / Closing Balance
+                Row(
+                  children: [
+                    Expanded(
+                      child: AppCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Total Flat Spend',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textMutedOf(context),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              AppFormatters.inrPaise(totalSpendPaise),
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimaryOf(context),
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Last: ${AppFormatters.inrPaise(summary?.lastMonthExpensePaise ?? 0)}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.textMutedOf(context),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                  onFinalize: selectedStmt == null
-                      ? null
-                      : () => ref
-                          .read(monthlyStatementsControllerProvider.notifier)
-                          .finalizeStatement(
-                            flatId: widget.flatId,
-                            billingMonth: _selectedMonth,
-                            statementId: selectedStmt.id,
-                          ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'Statement History',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                if (statements.isEmpty)
-                  const Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Text('No monthly statements available yet.'),
                     ),
-                  )
-                else
-                  ...statements.map(
-                    (s) => Card(
-                      child: ListTile(
-                        leading: Icon(
-                          s.status.isFinalized
-                              ? Icons.lock_outline
-                              : Icons.edit_note,
-                        ),
-                        title: Text(s.billingMonth.value),
-                        subtitle: Text(
-                          'Expenses ${s.totalExpense.formatInr()} • '
-                          'Settled ${s.totalCompletedSettlement.formatInr()}',
-                        ),
-                        trailing: _StatementStatusChip(status: s.status),
-                        onTap: () => context.push(
-                          '/flats/${widget.flatId}/statements/${s.billingMonth.value}',
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: AppCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Closing Balance',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textMutedOf(context),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              AppFormatters.inrPaise(
+                                closingBalPaise,
+                                showPlus: true,
+                              ),
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                                color: closingBalPaise >= 0
+                                    ? AppColors.success
+                                    : AppColors.error,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              selectedStmt?.status.isFinalized == true
+                                  ? 'Finalized'
+                                  : 'Open cycle',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.textMutedOf(context),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                // Member Distribution Card
+                AppCard(
+                  child: Column(
+                    children: [
+                      AppSectionHeader(
+                        title: 'Member Distribution',
+                        actionLabel: 'Individual →',
+                        onAction: selectedStmt != null
+                            ? () => context.push(
+                                  '/flats/${widget.flatId}/statements/${_selectedMonth.value}',
+                                )
+                            : null,
+                      ),
+                      const SizedBox(height: 10),
+                      if (members.isEmpty)
+                        Text(
+                          'No members found.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.textMutedOf(context),
+                          ),
+                        )
+                      else
+                        ...members.indexed.map((entry) {
+                          final idx = entry.$1;
+                          final m = entry.$2;
+                          final bal = balMap[m.id] ?? 0;
+                          final color = bal > 0
+                              ? AppColors.success
+                              : bal < 0
+                                  ? AppColors.error
+                                  : AppColors.textMutedOf(context);
+                          return Column(
+                            children: [
+                              if (idx > 0) const Divider(height: 16),
+                              InkWell(
+                                onTap: () => context.push(
+                                  '/flats/${widget.flatId}/members/${m.id}',
+                                ),
+                                child: Row(
+                                  children: [
+                                    AppAvatar(
+                                      name: m.fullName,
+                                      avatarUrl: m.avatarUrl,
+                                      size: 34,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            m.fullName,
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.textPrimaryOf(
+                                                  context),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            m.role.dbValue,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: AppColors.textMutedOf(
+                                                  context),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Text(
+                                      AppFormatters.inrPaise(bal,
+                                          showPlus: true),
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: color,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures()
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    const Icon(
+                                      Icons.chevron_right,
+                                      size: 16,
+                                      color: AppColors.textHint,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          );
+                        }),
+                    ],
+                  ),
+                ),
+
+                // Admin Monthly Closing Controls (preserved)
+                if (canManageStatements) ...[
+                  const SizedBox(height: 12),
+                  AppCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Monthly Closing (${_selectedMonth.value})',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimaryOf(context),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          selectedRun != null
+                              ? 'Status: ${selectedRun.status.dbValue}'
+                              : 'Generate or finalize this month’s immutable statement.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textMutedOf(context),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: AppButton(
+                                label: selectedStmt == null
+                                    ? 'Generate Statement'
+                                    : 'Refresh Statement',
+                                variant: AppButtonVariant.secondary,
+                                height: 38,
+                                isLoading: actionState.isSubmitting,
+                                onPressed: () => ref
+                                    .read(monthlyStatementsControllerProvider
+                                        .notifier)
+                                    .generateStatement(
+                                      flatId: widget.flatId,
+                                      billingMonth: _selectedMonth,
+                                    ),
+                              ),
+                            ),
+                            if (selectedStmt != null &&
+                                !selectedStmt.status.isFinalized) ...[
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: AppButton(
+                                  label: 'Finalize',
+                                  height: 38,
+                                  isLoading: actionState.isSubmitting,
+                                  onPressed: () => ref
+                                      .read(monthlyStatementsControllerProvider
+                                          .notifier)
+                                      .finalizeStatement(
+                                        flatId: widget.flatId,
+                                        billingMonth: _selectedMonth,
+                                        statementId: selectedStmt.id,
+                                      ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
                     ),
                   ),
+                ],
+                const SizedBox(height: 14),
+
+                // Quick PDF Report Exports (Shared, Personal, Analytics)
+                AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'PDF Reports (${_selectedMonth.value})',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimaryOf(context),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              final res = await ref
+                                  .read(flatReportsExportControllerProvider
+                                      .notifier)
+                                  .exportSharedStatementPdf(
+                                    flatId: widget.flatId,
+                                    periodLabel: _selectedMonth.value,
+                                  );
+                              if (context.mounted && res.isFailure) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      res.failureOrNull!.userMessage,
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.picture_as_pdf_outlined,
+                                size: 18),
+                            label: const Text('Shared PDF'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              final res = await ref
+                                  .read(flatReportsExportControllerProvider
+                                      .notifier)
+                                  .exportPersonalStatementPdf(
+                                    flatId: widget.flatId,
+                                    periodLabel: _selectedMonth.value,
+                                  );
+                              if (context.mounted && res.isFailure) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      res.failureOrNull!.userMessage,
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.person_outline, size: 18),
+                            label: const Text('Personal PDF'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              final res = await ref
+                                  .read(flatReportsExportControllerProvider
+                                      .notifier)
+                                  .exportAnalyticsReportPdf(
+                                    flatId: widget.flatId,
+                                    periodLabel: _selectedMonth.value,
+                                  );
+                              if (context.mounted && res.isFailure) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      res.failureOrNull!.userMessage,
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.analytics_outlined, size: 18),
+                            label: const Text('Analytics PDF'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // Bottom Actions: Email Settings & WhatsApp Share
+                Row(
+                  children: [
+                    Expanded(
+                      child: AppButton(
+                        label: 'Email Settings',
+                        icon: Icons.mail_outline,
+                        variant: AppButtonVariant.secondary,
+                        onPressed: () => context.push(
+                          '/flats/${widget.flatId}/email-settings',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: AppButton(
+                        label: 'WhatsApp Share',
+                        icon: Icons.chat_bubble_outline,
+                        variant: AppButtonVariant.success,
+                        onPressed: () => context.push(
+                          '/flats/${widget.flatId}/whatsapp-share',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           );
         },
-      ),
-    );
-  }
-}
-
-class _MonthSelectorCard extends StatelessWidget {
-  const _MonthSelectorCard({
-    required this.selectedMonth,
-    required this.onPrevious,
-    required this.onNext,
-  });
-
-  final BillingMonth selectedMonth;
-  final VoidCallback onPrevious;
-  final VoidCallback onNext;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            IconButton(
-              tooltip: 'Previous Month',
-              onPressed: onPrevious,
-              icon: const Icon(Icons.chevron_left),
-            ),
-            Column(
-              children: [
-                Text(
-                  'Billing Period (UTC)',
-                  style: Theme.of(context).textTheme.labelSmall,
-                ),
-                Text(
-                  selectedMonth.value,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ],
-            ),
-            IconButton(
-              tooltip: 'Next Month',
-              onPressed: onNext,
-              icon: const Icon(Icons.chevron_right),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SelectedMonthCard extends StatelessWidget {
-  const _SelectedMonthCard({
-    required this.flatId,
-    required this.month,
-    required this.statement,
-    required this.canManageStatements,
-    required this.isSubmitting,
-    required this.onGenerate,
-    required this.onFinalize,
-  });
-
-  final String flatId;
-  final BillingMonth month;
-  final MonthlyStatement? statement;
-  final bool canManageStatements;
-  final bool isSubmitting;
-  final VoidCallback onGenerate;
-  final VoidCallback? onFinalize;
-
-  @override
-  Widget build(BuildContext context) {
-    final stmt = statement;
-    if (stmt == null) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'No statement generated for ${month.value}',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                canManageStatements
-                    ? 'Generate a draft statement from authoritative expenses, ledger entries, and completed settlements.'
-                    : 'Only finalized statements are visible to members.',
-              ),
-              if (canManageStatements) ...[
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: isSubmitting ? null : onGenerate,
-                  icon: const Icon(Icons.summarize_outlined),
-                  label: Text(
-                    isSubmitting ? 'Generating...' : 'Generate Statement',
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Statement ${stmt.billingMonth.value}',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                _StatementStatusChip(status: stmt.status),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text('Total Expenses: ${stmt.totalExpense.formatInr()}'),
-            Text(
-              'Completed Settlements: ${stmt.totalCompletedSettlement.formatInr()}',
-            ),
-            Text(
-              'Closing Net Balance: ${stmt.closingNetBalance.formatInr()}',
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton.tonalIcon(
-                  onPressed: () => context.push(
-                    '/flats/$flatId/statements/${stmt.billingMonth.value}',
-                  ),
-                  icon: const Icon(Icons.visibility_outlined),
-                  label: const Text('View Details'),
-                ),
-                if (canManageStatements && stmt.status.isDraft) ...[
-                  OutlinedButton(
-                    onPressed: isSubmitting ? null : onGenerate,
-                    child: const Text('Refresh Draft'),
-                  ),
-                  FilledButton.icon(
-                    onPressed: isSubmitting ? null : onFinalize,
-                    icon: const Icon(Icons.lock_outline),
-                    label: const Text('Finalize'),
-                  ),
-                ],
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StatementStatusChip extends StatelessWidget {
-  const _StatementStatusChip({required this.status});
-
-  final StatementStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final isFinal = status.isFinalized;
-    return Chip(
-      label: Text(status.dbValue),
-      backgroundColor:
-          isFinal ? scheme.primaryContainer : scheme.secondaryContainer,
-      labelStyle: TextStyle(
-        color: isFinal
-            ? scheme.onPrimaryContainer
-            : scheme.onSecondaryContainer,
-        fontWeight: FontWeight.w600,
-      ),
-      visualDensity: VisualDensity.compact,
-    );
-  }
-}
-
-class _MonthlyClosingCard extends StatelessWidget {
-  const _MonthlyClosingCard({
-    required this.month,
-    required this.statement,
-    required this.run,
-    required this.canManageStatements,
-    required this.isSubmitting,
-    required this.nowUtc,
-    required this.onCloseMonth,
-  });
-
-  final BillingMonth month;
-  final MonthlyStatement? statement;
-  final MonthlyClosingRun? run;
-  final bool canManageStatements;
-  final bool isSubmitting;
-  final DateTime? nowUtc;
-  final VoidCallback onCloseMonth;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final state = MonthlyClosingEligibility.resolve(
-      month: month,
-      statement: statement,
-      run: run,
-      nowUtc: nowUtc,
-    );
-    final monthLabel = StatementFormatters.formatMonthYear(month);
-
-    final (statusText, detailText, badgeBg, badgeFg) = switch (state) {
-      ClosingDisplayState.finalized => (
-          'Finalized',
-          'Closed: ${StatementFormatters.formatTimestampUtc(statement!.finalizedAt ?? statement!.generatedAt)}',
-          scheme.primaryContainer,
-          scheme.onPrimaryContainer,
-        ),
-      ClosingDisplayState.open => (
-          'Open',
-          'Closes: ${StatementFormatters.formatTimestampUtc(month.periodEndUtc)}',
-          scheme.secondaryContainer,
-          scheme.onSecondaryContainer,
-        ),
-      ClosingDisplayState.failed => (
-          'Closing Failed',
-          run?.failureReason ?? 'Reconciliation check failed',
-          scheme.errorContainer,
-          scheme.onErrorContainer,
-        ),
-      ClosingDisplayState.readyToClose => (
-          'Ready to Close',
-          'Eligible for monthly closing and finalization.',
-          scheme.tertiaryContainer,
-          scheme.onTertiaryContainer,
-        ),
-    };
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('Monthly Closing', style: theme.textTheme.titleMedium),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: badgeBg,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    statusText,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: badgeFg,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(monthLabel, style: theme.textTheme.titleSmall),
-            const SizedBox(height: 4),
-            Text(
-              state == ClosingDisplayState.failed
-                  ? 'Reason: $detailText'
-                  : detailText,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: state == ClosingDisplayState.failed
-                    ? scheme.error
-                    : scheme.onSurfaceVariant,
-              ),
-            ),
-            if (canManageStatements &&
-                (state == ClosingDisplayState.readyToClose ||
-                    state == ClosingDisplayState.failed)) ...[
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: isSubmitting ? null : onCloseMonth,
-                icon: Icon(
-                  state == ClosingDisplayState.failed
-                      ? Icons.refresh
-                      : Icons.lock_clock_outlined,
-                ),
-                label: Text(
-                  isSubmitting
-                      ? 'Closing...'
-                      : state == ClosingDisplayState.failed
-                          ? 'Retry Closing'
-                          : 'Close Month',
-                ),
-              ),
-            ],
-          ],
-        ),
       ),
     );
   }

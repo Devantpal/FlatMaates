@@ -210,7 +210,7 @@ final class SupabaseMembersRepository implements MembersRepository {
   }
 
   @override
-  Future<Result<void>> removeMember(String memberId) async {
+  Future<Result<void>> removeMember(String memberId, {String? reason}) async {
     final client = _client;
     if (client == null) {
       return const Failure<void>(
@@ -222,7 +222,15 @@ final class SupabaseMembersRepository implements MembersRepository {
     }
 
     try {
-      await client.rpc('remove_member', params: {'p_member_id': memberId});
+      final cleanReason = reason?.trim();
+      if (cleanReason != null && cleanReason.isNotEmpty) {
+        await client.rpc(
+          'remove_member_with_reason',
+          params: {'p_member_id': memberId, 'p_reason': cleanReason},
+        );
+      } else {
+        await client.rpc('remove_member', params: {'p_member_id': memberId});
+      }
       return const Success<void>(null);
     } catch (e, st) {
       return Failure<void>(

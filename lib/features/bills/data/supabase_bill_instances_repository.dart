@@ -184,6 +184,56 @@ final class SupabaseBillInstancesRepository implements BillInstancesRepository {
   }
 
   @override
+  Future<Result<void>> markPaidWithExpense({
+    required String instanceId,
+    required Money actualAmount,
+    String? payerMemberId,
+    DateTime? paidAt,
+  }) async {
+    if (!actualAmount.isPositive) {
+      return const Failure<void>(
+        ValidationError(
+          userMessage: 'Actual amount must be greater than zero.',
+          developerMessage: 'actualAmount must be > 0 paise',
+        ),
+      );
+    }
+
+    final client = _client;
+    if (client == null) {
+      return const Failure<void>(
+        AuthenticationError(
+          userMessage: 'Backend is not configured.',
+          developerMessage: 'SupabaseClient is null in markPaidWithExpense',
+        ),
+      );
+    }
+
+    try {
+      await client.rpc(
+        'mark_bill_instance_paid_with_expense',
+        params: {
+          'p_instance_id': instanceId,
+          'p_actual_amount_paise': actualAmount.paise,
+          'p_payer_member_id': payerMemberId,
+          'p_paid_at':
+              (paidAt ?? DateTime.now().toUtc()).toUtc().toIso8601String(),
+        },
+      );
+      return const Success<void>(null);
+    } catch (e, st) {
+      return Failure<void>(
+        SupabaseErrorMapper.map(
+          e,
+          st,
+          context: 'markPaidWithExpense',
+          fallbackMessage: 'Unable to mark bill as paid.',
+        ),
+      );
+    }
+  }
+
+  @override
   Future<Result<BillInstance>> updateStatus({
     required String instanceId,
     required BillInstanceStatus status,

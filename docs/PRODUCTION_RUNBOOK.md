@@ -27,5 +27,5 @@
 
 ## 4. Rollback & Emergency Response
 - **App Rollback**: Halt Play Store staged rollout or promote previous AAB versionCode.
-- **Database Rollback**: Never run `supabase db reset` on production. Apply a forward-fix migration (`038+`) if a schema/RPC hotfix is needed, and re-run all 24 `supabase/tests/*.sql` suites before resuming traffic.
+- **Database Rollback**: Never run `supabase db reset` on production. Apply a forward-fix migration (`040+`) if a schema/RPC hotfix is needed, and re-run all 26 `supabase/tests/*.sql` suites before resuming traffic.
 - **Auth Incident**: Revoke compromised user sessions via Supabase Auth Dashboard; rotate anon/publishable keys only with coordinated app release.

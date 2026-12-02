@@ -61,6 +61,11 @@ lib/
     ├── balance/                 # Derived MemberBalance, read-only repository, providers
     └── ...                      # Future feature scaffolds
 supabase/
-├── migrations/                  # 001_extensions.sql .. 022_member_balances.sql
-└── tests/                       # rls_security_test.sql .. member_balances_security_test.sql
+├── migrations/                  # 001_extensions.sql .. 039_dashboard_v2_and_realtime.sql
+└── tests/                       # rls_security_test.sql .. phase11_accounting_and_utilities_test.sql
 ```
+
+## 4. Phase 11 Additions
+- **Realtime Sync (`lib/core/realtime/flat_realtime_sync.dart`)**: `flatRealtimeSyncProvider(flatId)` subscribes to `supabase_realtime` changes scoped by user + active flat, debouncing (250ms) invalidation of authoritative Riverpod providers. PostgreSQL remains the sole financial source of truth.
+- **Atomic Equal-Split & Utilities (`038`–`039`)**: `create_manual_expense_equal_split`, `approve_detected_expense_equal_split`, and `mark_bill_instance_paid_with_expense` RPCs create expenses, `expense_splits`, and immutable `ledger_entries` atomically in integer paise.
+- **Biometric App Lock (`lib/core/security/app_lock_gate.dart`)**: `AppLockGate` wraps the authenticated app using `local_auth` (`FlutterFragmentActivity` on Android) with per-user opt-in persisted in secure storage.

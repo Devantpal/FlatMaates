@@ -7,12 +7,26 @@ import '../domain/detected_notification_candidate.dart';
 
 final class MethodChannelNotificationDetectionPlatform
     implements AndroidNotificationDetectionPlatform {
-  const MethodChannelNotificationDetectionPlatform([
+  MethodChannelNotificationDetectionPlatform([
     MethodChannel? channel,
   ]) : _channel = channel ??
             const MethodChannel('com.flatmaates.flatmaates/notification_detection');
 
   final MethodChannel _channel;
+  VoidCallback? _onCandidateDetected;
+  bool _handlerRegistered = false;
+
+  void setOnCandidateDetected(VoidCallback? callback) {
+    _onCandidateDetected = callback;
+    if (!_handlerRegistered && Platform.isAndroid) {
+      _handlerRegistered = true;
+      _channel.setMethodCallHandler((call) async {
+        if (call.method == 'onCandidateDetected') {
+          _onCandidateDetected?.call();
+        }
+      });
+    }
+  }
 
   @override
   Future<NotificationAccessStatus> getPermissionStatus() async {

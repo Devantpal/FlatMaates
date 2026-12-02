@@ -22,7 +22,7 @@ final class SupabaseService {
 
     if (!config.isSupabaseConfigured) {
       AppLogger.warning(
-        'Supabase URL or anon key not configured. Running without remote backend.',
+        'Supabase configuration invalid or missing: ${config.safeDiagnostics(authClientAvailable: false)}',
         name: 'SupabaseService',
       );
       return;
@@ -34,7 +34,7 @@ final class SupabaseService {
     );
     _initialized = true;
     AppLogger.info(
-      'Supabase initialized for ${config.environment.name}',
+      'Supabase initialized: ${config.safeDiagnostics(authClientAvailable: true)}',
       name: 'SupabaseService',
     );
   }

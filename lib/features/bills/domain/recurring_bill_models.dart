@@ -57,6 +57,7 @@ final class RecurringBill {
     required this.expectedAmount,
     required this.frequency,
     required this.dueDay,
+    this.reminderDaysBefore = 3,
     required this.active,
     required this.createdBy,
     required this.createdAt,
@@ -70,6 +71,7 @@ final class RecurringBill {
   final Money expectedAmount;
   final BillFrequency frequency;
   final int dueDay;
+  final int reminderDaysBefore;
   final bool active;
   final String createdBy;
   final DateTime createdAt;

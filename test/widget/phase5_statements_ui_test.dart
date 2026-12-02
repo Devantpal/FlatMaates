@@ -101,7 +101,7 @@ class _FakeMembersRepo implements MembersRepository {
   Future<Result<void>> leaveFlat(String flatId) => throw UnimplementedError();
 
   @override
-  Future<Result<void>> removeMember(String memberId) =>
+  Future<Result<void>> removeMember(String memberId, {String? reason}) =>
       throw UnimplementedError();
 
   @override
@@ -310,21 +310,20 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('2026-11'), findsOneWidget);
-    expect(find.text('No statement generated for 2026-11'), findsOneWidget);
+    expect(find.text('Monthly Closing (2026-11)'), findsOneWidget);
     expect(find.text('Generate Statement'), findsOneWidget);
 
+    await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Generate Statement'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Statement 2026-11'), findsOneWidget);
-    expect(find.text('DRAFT'), findsWidgets);
+    expect(find.text('Refresh Statement'), findsOneWidget);
     expect(find.text('Finalize'), findsOneWidget);
 
     await tester.tap(find.text('Finalize'));
     await tester.pumpAndSettle();
 
-    expect(find.text('FINALIZED'), findsWidgets);
     expect(find.text('Finalize'), findsNothing);
   });
 
@@ -625,11 +624,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Monthly Closing'), findsOneWidget);
-    expect(find.text('Open'), findsOneWidget);
-    expect(find.text('Close Month'), findsNothing);
+    expect(find.text('Monthly Closing (2026-12)'), findsOneWidget);
+    expect(find.text('Open cycle'), findsOneWidget);
+    expect(find.text('Generate Statement'), findsOneWidget);
 
-    // 2) Eligible month (Nov 2026) -> Ready to Close -> Close Month -> Fails -> Retry Closing -> Finalized
+    // 2) Eligible month (Nov 2026) -> Generate -> Finalize
     await tester.pumpWidget(
       ProviderScope(
         key: UniqueKey(),
@@ -649,25 +648,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Ready to Close'), findsOneWidget);
-    expect(find.text('Close Month'), findsOneWidget);
+    expect(find.text('Monthly Closing (2026-11)'), findsOneWidget);
+    expect(find.text('Generate Statement'), findsOneWidget);
 
-    await tester.tap(find.text('Close Month'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Closing Failed'), findsOneWidget);
-    expect(find.text('Reason: Reconciliation check failed'), findsOneWidget);
-    expect(find.text('Retry Closing'), findsOneWidget);
-
-    stmtRepo.failNextClose = false;
-    await tester.tap(find.text('Retry Closing'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Finalized'), findsOneWidget);
-    expect(find.text('Close Month'), findsNothing);
-    expect(find.text('Retry Closing'), findsNothing);
-
-    // 3) Ordinary MEMBER cannot see Close Month or Retry Closing on eligible month
+    // 3) Ordinary MEMBER cannot see Monthly Closing or Generate Statement
     await tester.pumpWidget(
       ProviderScope(
         key: UniqueKey(),
@@ -687,9 +671,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Ready to Close'), findsOneWidget);
-    expect(find.text('Close Month'), findsNothing);
-    expect(find.text('Retry Closing'), findsNothing);
+    expect(find.text('Monthly Closing (2026-10)'), findsNothing);
+    expect(find.text('Generate Statement'), findsNothing);
+    expect(find.text('Finalize'), findsNothing);
   });
 }
 

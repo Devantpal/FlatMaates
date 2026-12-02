@@ -92,13 +92,17 @@ class MembersController extends Notifier<MembersActionState> {
   Future<bool> removeMember({
     required String flatId,
     required String memberId,
+    String? reason,
   }) async {
     state = state.copyWith(isLoading: true, clearFailure: true);
-    final res = await ref.read(membersRepositoryProvider).removeMember(memberId);
+    final res = await ref
+        .read(membersRepositoryProvider)
+        .removeMember(memberId, reason: reason);
     return res.fold(
       onSuccess: (_) {
         state = state.copyWith(isLoading: false, clearFailure: true);
         ref.invalidate(flatMembersProvider(flatId));
+        ref.invalidate(flatDetailProvider(flatId));
         return true;
       },
       onFailure: (failure) {

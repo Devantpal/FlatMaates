@@ -52,6 +52,14 @@ class FlatDetailScreen extends ConsumerWidget {
               child: Column(
                 children: [
                   ListTile(
+                    leading: const Icon(Icons.tune_outlined),
+                    title: const Text('Flat Settings'),
+                    subtitle: const Text('Manage roles, ownership, and leave flat'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push('/flats/$flatId/settings'),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
                     leading: const Icon(Icons.people_outline),
                     title: const Text('Members & Roles'),
                     subtitle: const Text('View flatmates, roles, and ownership'),

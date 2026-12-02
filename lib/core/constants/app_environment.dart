@@ -57,11 +57,36 @@ class EnvConfig {
         lower.contains('0.0.0.0');
   }
 
+  /// Whether [supabaseAnonKey] is a non-empty public/publishable key (never service_role/secret).
+  bool get isPublishableKeyValid {
+    final key = supabaseAnonKey.trim();
+    if (key.isEmpty) return false;
+    final lower = key.toLowerCase();
+    if (lower.startsWith('sb_secret_') || lower.contains('service_role')) {
+      return false;
+    }
+    return true;
+  }
+
+  /// Safe, secret-free diagnostics for startup logging and release verification.
+  Map<String, Object> safeDiagnostics({bool authClientAvailable = false}) {
+    final uri = Uri.tryParse(supabaseUrl.trim());
+    final urlValid = uri != null && uri.scheme == 'https' && !isLocalhostUrl;
+    return <String, Object>{
+      'supabaseUrlPresent': supabaseUrl.trim().isNotEmpty,
+      'supabaseUrlValid': urlValid,
+      'publishableKeyPresent': supabaseAnonKey.trim().isNotEmpty,
+      'publishableKeyFormatValid': isPublishableKeyValid,
+      'environment': environment.name,
+      'authClientAvailable': authClientAvailable,
+    };
+  }
+
   /// Whether Supabase credentials have been provided and are valid for [environment].
   ///
-  /// Production builds reject empty, non-HTTPS, or localhost URLs.
+  /// Production builds reject empty, non-HTTPS, localhost URLs, or secret keys.
   bool get isSupabaseConfigured {
-    if (supabaseUrl.trim().isEmpty || supabaseAnonKey.trim().isEmpty) {
+    if (supabaseUrl.trim().isEmpty || !isPublishableKeyValid) {
       return false;
     }
     if (isProduction) {

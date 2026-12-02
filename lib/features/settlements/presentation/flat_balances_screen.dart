@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/theme/financial_colors.dart';
 import '../../../core/errors/app_failure.dart';
 import '../../../core/utils/money.dart';
 import '../../auth/presentation/auth_providers.dart';
@@ -223,6 +224,13 @@ class _BalanceSummaryCard extends StatelessWidget {
             currentBalance!.outstandingBalancePaise,
           );
 
+    final balPaise = currentBalance?.outstandingBalancePaise ?? 0;
+    final balColor = balPaise > 0
+        ? FinancialColors.debitFor(context)
+        : balPaise < 0
+            ? FinancialColors.creditFor(context)
+            : FinancialColors.neutralFor(context);
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -231,7 +239,13 @@ class _BalanceSummaryCard extends StatelessWidget {
           children: [
             Text('Your Position', style: theme.textTheme.labelLarge),
             const SizedBox(height: 4),
-            Text(myText, style: theme.textTheme.headlineSmall),
+            Text(
+              myText,
+              style: theme.textTheme.headlineSmall?.copyWith(
+                color: balColor,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
             const SizedBox(height: 16),
             Row(
               children: [

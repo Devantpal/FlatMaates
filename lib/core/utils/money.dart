@@ -16,6 +16,26 @@ final class Money implements Comparable<Money> {
     return Money.fromPaise(rupees * paisePerRupee + sign * paise);
   }
 
+  /// Parses an INR string (e.g. `"1000"`, `"1,234.50"`, `"₹500.5"`) into
+  /// integer paise without floating-point arithmetic, or returns `null`.
+  static Money? tryParseInr(String raw) {
+    final cleaned = raw.trim().replaceAll('₹', '').replaceAll(',', '').trim();
+    if (cleaned.isEmpty) return null;
+    final parts = cleaned.split('.');
+    if (parts.length > 2) return null;
+    final rupeeStr = parts[0].isEmpty && parts.length == 2 ? '0' : parts[0];
+    final rupees = int.tryParse(rupeeStr);
+    if (rupees == null) return null;
+    var paise = 0;
+    if (parts.length == 2 && parts[1].isNotEmpty) {
+      if (parts[1].length > 2) return null;
+      final parsedPaise = int.tryParse(parts[1].padRight(2, '0'));
+      if (parsedPaise == null || parsedPaise < 0) return null;
+      paise = parsedPaise;
+    }
+    return Money.fromRupees(rupees, paise: paise);
+  }
+
   static const int paisePerRupee = 100;
   static const Money zero = Money.fromPaise(0);
 

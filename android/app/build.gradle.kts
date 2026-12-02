@@ -33,6 +33,26 @@ android {
         versionName = flutter.versionName
     }
 
+    buildFeatures {
+        buildConfig = true
+        resValues = true
+    }
+
+    flavorDimensions += "env"
+    productFlavors {
+        create("production") {
+            dimension = "env"
+            resValue("string", "app_name", "FlatMaates")
+            buildConfigField("boolean", "ENABLE_NOTIFICATION_LISTENER", "true")
+        }
+        create("qa") {
+            dimension = "env"
+            applicationIdSuffix = ".test"
+            resValue("string", "app_name", "FlatMaates Test")
+            buildConfigField("boolean", "ENABLE_NOTIFICATION_LISTENER", "false")
+        }
+    }
+
     val keystorePropertiesFile = rootProject.file("key.properties")
     val keystoreProperties = Properties()
     val hasKeystore = keystorePropertiesFile.exists()

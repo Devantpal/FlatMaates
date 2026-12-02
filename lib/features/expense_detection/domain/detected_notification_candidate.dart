@@ -9,15 +9,17 @@ enum NotificationAccessStatus {
 
 enum DetectedCandidateStatus {
   detected('DETECTED'),
-  ignored('IGNORED'),
-  reviewed('REVIEWED');
+  reviewed('REVIEWED'),
+  approved('APPROVED'),
+  ignored('IGNORED');
 
   const DetectedCandidateStatus(this.dbValue);
   final String dbValue;
 
   bool get isDetected => this == detected;
-  bool get isIgnored => this == ignored;
   bool get isReviewed => this == reviewed;
+  bool get isApproved => this == approved;
+  bool get isIgnored => this == ignored;
 
   static Result<DetectedCandidateStatus> fromDbValue(String raw) {
     final normalized = raw.trim().toUpperCase();

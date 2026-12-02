@@ -3,6 +3,24 @@ import '../../../core/result/result.dart';
 import '../../../core/utils/money.dart';
 import 'expense_draft_models.dart';
 
+enum ExpenseStatus {
+  active('ACTIVE'),
+  cancelled('CANCELLED');
+
+  const ExpenseStatus(this.dbValue);
+  final String dbValue;
+
+  bool get isActive => this == active;
+  bool get isCancelled => this == cancelled;
+
+  static ExpenseStatus fromDbValue(String? raw) {
+    if (raw != null && raw.trim().toUpperCase() == 'CANCELLED') {
+      return ExpenseStatus.cancelled;
+    }
+    return ExpenseStatus.active;
+  }
+}
+
 /// Authoritative immutable Official Expense record.
 final class Expense {
   const Expense({
@@ -19,6 +37,10 @@ final class Expense {
     required this.occurredAt,
     required this.createdAt,
     required this.updatedAt,
+    this.status = ExpenseStatus.active,
+    this.cancelledAt,
+    this.cancelledBy,
+    this.cancellationReason,
   });
 
   final String id;
@@ -34,6 +56,10 @@ final class Expense {
   final DateTime occurredAt;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final ExpenseStatus status;
+  final DateTime? cancelledAt;
+  final String? cancelledBy;
+  final String? cancellationReason;
 }
 
 final class ExpenseValidators {

@@ -11,6 +11,9 @@ enum FlatRole {
 
   final String dbValue;
 
+  bool get isOwner => this == owner;
+  bool get isAdmin => this == admin;
+  bool get isMember => this == member;
   bool get canManageMembers => this == owner || this == admin;
   bool get canManageRoles => this == owner;
 

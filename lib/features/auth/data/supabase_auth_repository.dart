@@ -31,6 +31,7 @@ final class SupabaseAuthRepository implements AuthRepository {
         AuthenticationError(
           userMessage: 'Authentication service is not configured.',
           developerMessage: 'SupabaseClient is null during signUp.',
+          code: 'CONFIGURATION_ERROR',
         ),
       );
     }
@@ -94,6 +95,7 @@ final class SupabaseAuthRepository implements AuthRepository {
         AuthenticationError(
           userMessage: 'Authentication service is not configured.',
           developerMessage: 'SupabaseClient is null during signIn.',
+          code: 'CONFIGURATION_ERROR',
         ),
       );
     }
@@ -249,7 +251,7 @@ final class SupabaseAuthRepository implements AuthRepository {
 
   AuthUser _mapUser(sb.User user) {
     final meta = user.userMetadata;
-    final rawName = meta?['full_name'];
+    final rawName = meta?['full_name'] ?? meta?['name'];
     return AuthUser(
       id: user.id,
       email: user.email ?? '',
@@ -271,7 +273,7 @@ final class SupabaseAuthRepository implements AuthRepository {
       return AuthenticationError(
         userMessage: 'Invalid email or password.',
         developerMessage: error.message,
-        code: error.statusCode,
+        code: 'INVALID_CREDENTIALS',
         cause: error,
         stackTrace: stackTrace,
       );
@@ -317,6 +319,27 @@ final class SupabaseAuthRepository implements AuthRepository {
     if (msg.contains('access_denied') || msg.contains('cancel')) {
       return AuthenticationError(
         userMessage: 'Google sign-in was cancelled.',
+        developerMessage: error.message,
+        code: error.statusCode,
+        cause: error,
+        stackTrace: stackTrace,
+      );
+    }
+    if (msg.contains('identity_already_exists') ||
+        msg.contains('manual_linking') ||
+        msg.contains('link')) {
+      return AuthenticationError(
+        userMessage:
+            'This email is already linked to another sign-in method. Sign in with your email and password first.',
+        developerMessage: error.message,
+        code: error.statusCode,
+        cause: error,
+        stackTrace: stackTrace,
+      );
+    }
+    if (msg.contains('redirect') || msg.contains('oauth')) {
+      return AuthenticationError(
+        userMessage: 'Google sign-in could not be completed. Please try again.',
         developerMessage: error.message,
         code: error.statusCode,
         cause: error,

@@ -112,17 +112,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Flat Alpha'), findsOneWidget);
-    expect(find.text('₹100.00'), findsOneWidget);
+    expect(find.text('₹100'), findsAtLeastNWidgets(1));
 
     await tester.tap(find.text('Flat Alpha'));
     await tester.pumpAndSettle();
 
-    expect(find.text('My Flats'), findsOneWidget);
+    expect(find.text('Switch Flat'), findsOneWidget);
     await tester.tap(find.text('Flat Beta'));
     await tester.pumpAndSettle();
 
     expect(find.text('Flat Beta'), findsOneWidget);
-    expect(find.text('₹500.00'), findsOneWidget);
+    expect(find.text('₹500'), findsAtLeastNWidgets(1));
     expect(find.text('₹100.00'), findsNothing);
   });
 }

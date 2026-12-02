@@ -3,36 +3,85 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/errors/app_failure.dart';
-import '../../../core/utils/money.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_radius.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../shared/utils/app_formatters.dart';
+import '../../../shared/widgets/app_avatar.dart';
+import '../../../shared/widgets/app_bottom_nav.dart';
+import '../../../shared/widgets/app_button.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../../shared/widgets/app_scaffold.dart';
+import '../../../shared/widgets/app_states.dart';
+import '../../../shared/widgets/app_status_chip.dart';
 import '../../auth/presentation/auth_providers.dart';
-import '../../flat/presentation/flat_providers.dart';
 import '../../members/domain/membership_models.dart';
 import '../../members/presentation/members_providers.dart';
-import '../../statements/domain/canonical_statement_dto.dart';
-import '../domain/personal_balance.dart';
-import '../domain/personal_outstanding.dart';
+import '../domain/personal_counterparty_calculator.dart';
 import '../domain/personal_repayment.dart';
 import '../domain/personal_transaction.dart';
 import '../providers/personal_repayments_providers.dart';
 import '../providers/personal_transactions_providers.dart';
 import 'create_personal_repayment_screen.dart';
 
-class PersonalLedgerScreen extends ConsumerWidget {
+enum _HistoryFilter {
+  all('All'),
+  received('Received'),
+  paid('Paid'),
+  repayments('Repayments'),
+  cancelled('Cancelled');
+
+  const _HistoryFilter(this.label);
+  final String label;
+}
+
+class _HistoryItem {
+  const _HistoryItem({
+    required this.occurredAt,
+    required this.counterpartyName,
+    required this.directionLabel,
+    required this.amountPaise,
+    required this.description,
+    required this.statusLabel,
+    required this.isCancelled,
+    required this.isRepayment,
+    required this.isPaidByMe,
+  });
+
+  final DateTime occurredAt;
+  final String counterpartyName;
+  final String directionLabel;
+  final int amountPaise;
+  final String description;
+  final String statusLabel;
+  final bool isCancelled;
+  final bool isRepayment;
+  final bool isPaidByMe;
+}
+
+/// Reference Page 19: Personal Ledger (Isolated from flat bills).
+class PersonalLedgerScreen extends ConsumerStatefulWidget {
   const PersonalLedgerScreen({required this.flatId, super.key});
 
   final String flatId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PersonalLedgerScreen> createState() =>
+      _PersonalLedgerScreenState();
+}
+
+class _PersonalLedgerScreenState extends ConsumerState<PersonalLedgerScreen> {
+  _HistoryFilter _historyFilter = _HistoryFilter.all;
+  bool _showAllHistory = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final flatId = widget.flatId;
     final balancesAsync = ref.watch(personalBalancesProvider(flatId));
     final transactionsAsync =
         ref.watch(flatPersonalTransactionsProvider(flatId));
-    final outstandingAsync =
-        ref.watch(personalOutstandingBalancesProvider(flatId));
     final repaymentsAsync = ref.watch(personalRepaymentsProvider(flatId));
     final membersAsync = ref.watch(flatMembersProvider(flatId));
-    final flatName =
-        ref.watch(flatDetailProvider(flatId)).value?.name ?? 'FlatMaates Flat';
     final actionState = ref.watch(personalTransactionsControllerProvider);
     final repaymentActionState = ref.watch(personalRepaymentsControllerProvider);
     final currentUser = ref.watch(authStateStreamProvider).value ??
@@ -43,753 +92,768 @@ class PersonalLedgerScreen extends ConsumerWidget {
     final activeMembers =
         members.where((m) => m.status.isActive).toList(growable: false);
     final memberById = {for (final m in members) m.id: m};
-    final currentMember = activeMembers
-        .where((m) => m.userId == currentUserId)
-        .firstOrNull;
+    final currentMember =
+        activeMembers.where((m) => m.userId == currentUserId).firstOrNull;
     final canRecord = currentMember != null && activeMembers.length > 1;
+    final roommates = currentMember == null
+        ? activeMembers
+        : activeMembers
+            .where((m) => m.id != currentMember.id)
+            .toList(growable: false);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Personal Ledger')),
-      floatingActionButton: canRecord
-          ? FloatingActionButton.extended(
-              onPressed: () =>
-                  context.push('/flats/$flatId/personal-ledger/new'),
-              icon: const Icon(Icons.add),
-              label: const Text('Record Transaction'),
+    return AppScaffold(
+      flatId: flatId,
+      currentTab: AppNavTab.personal,
+      body: balancesAsync.hasError && !balancesAsync.hasValue
+          ? AppErrorState(
+              message: balancesAsync.error is AppFailure
+                  ? (balancesAsync.error as AppFailure).userMessage
+                  : 'Unable to load personal ledger.',
+              onRetry: () {
+                ref.invalidate(personalBalancesProvider(flatId));
+                ref.invalidate(flatPersonalTransactionsProvider(flatId));
+                ref.invalidate(personalOutstandingBalancesProvider(flatId));
+                ref.invalidate(personalRepaymentsProvider(flatId));
+                ref.invalidate(flatMembersProvider(flatId));
+              },
             )
-          : null,
-      body: balancesAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, _) {
-          final msg = err is AppFailure
-              ? err.userMessage
-              : 'Unable to load personal ledger.';
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(msg, textAlign: TextAlign.center),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: () {
-                      ref.invalidate(personalBalancesProvider(flatId));
-                      ref.invalidate(flatPersonalTransactionsProvider(flatId));
-                      ref.invalidate(
-                        personalOutstandingBalancesProvider(flatId),
-                      );
-                      ref.invalidate(personalRepaymentsProvider(flatId));
-                      ref.invalidate(flatMembersProvider(flatId));
-                    },
-                    child: const Text('Retry'),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-        data: (balances) {
-          final myBalance = currentMember == null
-              ? null
-              : balances
-                  .where((b) => b.memberId == currentMember.id)
-                  .firstOrNull;
-          final roommates = currentMember == null
-              ? balances
-              : balances
-                  .where((b) => b.memberId != currentMember.id)
-                  .toList(growable: false);
-
-          final myTxAsync = currentMember != null
-              ? ref.watch(
-                  myPersonalTransactionsProvider(
-                    (flatId: flatId, memberId: currentMember.id),
-                  ),
-                )
-              : transactionsAsync;
-
-          return RefreshIndicator(
-            onRefresh: () async {
-              ref.invalidate(personalBalancesProvider(flatId));
-              ref.invalidate(flatPersonalTransactionsProvider(flatId));
-              ref.invalidate(personalOutstandingBalancesProvider(flatId));
-              ref.invalidate(personalRepaymentsProvider(flatId));
-            },
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-              children: [
-                Text(
-                  'Flat: $flatName • Private personal money (separate from shared expenses)',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                ),
-                if (actionState.failure != null ||
-                    repaymentActionState.failure != null) ...[
-                  const SizedBox(height: 12),
-                  Card(
-                    color: Theme.of(context).colorScheme.errorContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Text(
-                        (repaymentActionState.failure ?? actionState.failure)!
-                            .userMessage,
-                        style: TextStyle(
-                          color:
-                              Theme.of(context).colorScheme.onErrorContainer,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                _MyPersonalPositionCard(balance: myBalance),
-                const SizedBox(height: 20),
-                Text(
-                  'Roommate Balances',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                if (roommates.isEmpty)
-                  const Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Text('No other active flatmates.'),
-                    ),
-                  )
-                else
-                  ...roommates.map((b) {
-                    final name = _memberName(memberById, b.memberId);
-                    final label = _roommatePerspectiveLabel(name, b.balancePaise);
-                    return Card(
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          child: Text(name[0].toUpperCase()),
-                        ),
-                        title: Text(name),
-                        subtitle: Text(label),
-                        trailing: Text(
-                          b.balancePaise == 0
-                              ? '₹0.00'
-                              : Money.fromPaise(b.balancePaise.abs())
-                                  .formatInr(),
-                          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                        ),
-                      ),
-                    );
-                  }),
-                const SizedBox(height: 20),
-                Text(
-                  'Recent Transactions',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                myTxAsync.when(
-                  loading: () => const Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: LinearProgressIndicator(),
-                    ),
-                  ),
-                  error: (err, _) => Card(
-                    child: ListTile(
-                      title: Text(
-                        err is AppFailure
-                            ? err.userMessage
-                            : 'Unable to load personal transactions.',
-                      ),
-                      trailing: TextButton(
-                        onPressed: () => ref.invalidate(
-                          flatPersonalTransactionsProvider(flatId),
-                        ),
-                        child: const Text('Retry'),
-                      ),
-                    ),
-                  ),
-                  data: (txs) {
-                    if (txs.isEmpty) {
-                      return Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Column(
-                            children: [
-                              const Text(
-                                'No personal transactions yet.',
-                                style: TextStyle(fontWeight: FontWeight.w600),
-                              ),
-                              const SizedBox(height: 6),
-                              const Text(
-                                'Record money exchanged with a flatmate to start your personal ledger.',
-                                textAlign: TextAlign.center,
-                              ),
-                              if (canRecord) ...[
-                                const SizedBox(height: 12),
-                                FilledButton.icon(
-                                  onPressed: () => context.push(
-                                    '/flats/$flatId/personal-ledger/new',
-                                  ),
-                                  icon: const Icon(Icons.add),
-                                  label: const Text('Record Transaction'),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      );
-                    }
-
-                    return Column(
-                      children: txs.map((tx) {
-                        final fromName =
-                            _memberName(memberById, tx.fromMemberId);
-                        final toName = _memberName(memberById, tx.toMemberId);
-                        final title = _transactionDirectionTitle(
-                          tx: tx,
-                          currentMemberId: currentMember?.id,
-                          fromName: fromName,
-                          toName: toName,
-                        );
-                        final canCancel = tx.status.isRecorded &&
-                            currentMember != null &&
-                            (currentMember.role.canManageMembers ||
-                                tx.createdBy == currentUserId);
-
-                        return Card(
-                          child: ListTile(
-                            leading: Icon(
-                              tx.status.isCancelled
-                                  ? Icons.cancel_outlined
-                                  : tx.fromMemberId == currentMember?.id
-                                      ? Icons.arrow_upward
-                                      : Icons.arrow_downward,
-                            ),
-                            title: Text(title),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  StatementFormatters.formatTimestampUtc(
-                                    tx.occurredAt,
-                                  ),
-                                ),
-                                if (tx.description != null &&
-                                    tx.description!.trim().isNotEmpty)
-                                  Text(tx.description!),
-                                if (tx.status.isCancelled)
-                                  Text(
-                                    'Cancelled',
-                                    style: TextStyle(
-                                      color:
-                                          Theme.of(context).colorScheme.error,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  tx.amount.formatInr(),
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleSmall
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        decoration: tx.status.isCancelled
-                                            ? TextDecoration.lineThrough
-                                            : null,
-                                      ),
-                                ),
-                                if (canCancel)
-                                  IconButton(
-                                    tooltip: 'Cancel Transaction',
-                                    icon: const Icon(Icons.close),
-                                    onPressed: actionState.isSubmitting
-                                        ? null
-                                        : () => _confirmCancel(
-                                              context,
-                                              ref,
-                                              tx,
-                                            ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }).toList(growable: false),
-                    );
+          : balancesAsync.when(
+              loading: () => const AppLoadingState(itemCount: 3),
+              error: (err, _) {
+                final msg = err is AppFailure
+                    ? err.userMessage
+                    : 'Unable to load personal ledger.';
+                return AppErrorState(
+                  message: msg,
+                  onRetry: () {
+                    ref.invalidate(personalBalancesProvider(flatId));
+                    ref.invalidate(flatPersonalTransactionsProvider(flatId));
+                    ref.invalidate(
+                        personalOutstandingBalancesProvider(flatId));
+                    ref.invalidate(personalRepaymentsProvider(flatId));
+                    ref.invalidate(flatMembersProvider(flatId));
                   },
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'Outstanding Obligations',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                outstandingAsync.when(
-                  loading: () => const Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: LinearProgressIndicator(),
+                );
+              },
+              data: (balances) {
+                final txs =
+                    transactionsAsync.value ?? const <PersonalTransaction>[];
+                final repayments =
+                    repaymentsAsync.value ?? const <PersonalRepayment>[];
+
+                // Compute per-counterparty obligations (never cross-netting).
+                final overview = PersonalCounterpartyCalculator.compute(
+                  currentMemberId: currentMember?.id,
+                  roommates: roommates,
+                  transactions: txs,
+                  repayments: repayments,
+                  fallbackBalances: balances,
+                );
+
+                // Fallback to personalBalances view when currentMember is null
+                // (e.g. legacy widget tests without authUser override).
+                final displayOwedToMe = currentMember != null
+                    ? overview.totalOwedToMePaise
+                    : balances
+                        .where((b) => b.balancePaise < 0)
+                        .fold<int>(0, (s, b) => s + b.balancePaise.abs());
+                final displayIOwe = currentMember != null
+                    ? overview.totalIOwePaise
+                    : balances
+                        .where((b) => b.balancePaise > 0)
+                        .fold<int>(0, (s, b) => s + b.balancePaise);
+
+                final pendingRepayments = repayments
+                    .where((r) => r.status == PersonalRepaymentStatus.recorded)
+                    .toList();
+
+                final historyItems = _buildHistoryItems(
+                  currentMemberId: currentMember?.id,
+                  memberById: memberById,
+                  transactions: txs,
+                  repayments: repayments,
+                );
+                final filteredHistory = _filterHistory(historyItems);
+                final visibleHistory = _showAllHistory
+                    ? filteredHistory
+                    : filteredHistory.take(8).toList(growable: false);
+
+                return RefreshIndicator(
+                  onRefresh: () async {
+                    ref.invalidate(personalBalancesProvider(flatId));
+                    ref.invalidate(flatPersonalTransactionsProvider(flatId));
+                    ref.invalidate(
+                        personalOutstandingBalancesProvider(flatId));
+                    ref.invalidate(personalRepaymentsProvider(flatId));
+                  },
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.pageHorizontal,
+                      14,
+                      AppSpacing.pageHorizontal,
+                      24,
                     ),
-                  ),
-                  error: (err, _) => Card(
-                    child: ListTile(
-                      title: Text(
-                        err is AppFailure
-                            ? err.userMessage
-                            : 'Unable to load outstanding obligations.',
-                      ),
-                      trailing: TextButton(
-                        onPressed: () => ref.invalidate(
-                          personalOutstandingBalancesProvider(flatId),
+                    children: [
+                      Text(
+                        'Personal Ledger',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
+                          color: AppColors.textPrimaryOf(context),
                         ),
-                        child: const Text('Retry'),
                       ),
-                    ),
-                  ),
-                  data: (outstandingList) {
-                    if (outstandingList.isEmpty) {
-                      return const Card(
-                        child: Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Column(
-                            children: [
-                              Text(
-                                "You're all settled up.",
-                                style: TextStyle(fontWeight: FontWeight.w600),
-                              ),
-                              SizedBox(height: 4),
-                              Text('No outstanding personal repayments.'),
-                            ],
+                      const SizedBox(height: 3),
+                      Text(
+                        'Member-to-member loans & repayments · Isolated from flat bills',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textMutedOf(context),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      AppButton(
+                        label: '+ Record Personal Loan / Repayment',
+                        height: 44,
+                        onPressed: canRecord
+                            ? () => context
+                                .push('/flats/$flatId/personal-ledger/new')
+                            : null,
+                      ),
+                      if (actionState.failure != null ||
+                          repaymentActionState.failure != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AppColors.errorSurface,
+                            borderRadius: AppRadius.input,
+                            border: Border.all(color: AppColors.errorBorder),
+                          ),
+                          child: Text(
+                            (repaymentActionState.failure ??
+                                    actionState.failure)!
+                                .userMessage,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.error,
+                            ),
                           ),
                         ),
-                      );
-                    }
-                    return Column(
-                      children: outstandingList.map((o) {
-                        final debtorName =
-                            _memberName(memberById, o.debtorMemberId);
-                        final creditorName =
-                            _memberName(memberById, o.creditorMemberId);
-                        final headline = _outstandingPerspectiveLabel(
-                          outstanding: o,
-                          currentMemberId: currentMember?.id,
-                          debtorName: debtorName,
-                          creditorName: creditorName,
-                        );
-                        final canRepay = currentMember != null &&
-                            (currentMember.role.canManageMembers ||
-                                o.debtorMemberId == currentMember.id ||
-                                o.creditorMemberId == currentMember.id);
-                        return Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    headline,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodyLarge
-                                        ?.copyWith(fontWeight: FontWeight.w600),
-                                  ),
-                                ),
-                                if (canRepay) ...[
-                                  const SizedBox(width: 12),
-                                  FilledButton.tonal(
-                                    onPressed: () => _openCreateRepayment(
-                                      context,
-                                      o,
+                      ],
+                      const SizedBox(height: 14),
+
+                      // 2-Column Summary Cards: Owed To Me / I Owe
+                      Row(
+                        children: [
+                          Expanded(
+                            child: AppCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Owed To Me',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.textMutedOf(context),
                                     ),
-                                    child: const Text('Record Repayment'),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    AppFormatters.inrPaise(displayOwedToMe),
+                                    style: const TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.success,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
                                   ),
                                 ],
-                              ],
+                              ),
                             ),
                           ),
-                        );
-                      }).toList(growable: false),
-                    );
-                  },
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'Recent Repayments',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                repaymentsAsync.when(
-                  loading: () => const Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: LinearProgressIndicator(),
-                    ),
-                  ),
-                  error: (err, _) => Card(
-                    child: ListTile(
-                      title: Text(
-                        err is AppFailure
-                            ? err.userMessage
-                            : 'Unable to load repayments.',
-                      ),
-                      trailing: TextButton(
-                        onPressed: () => ref.invalidate(
-                          personalRepaymentsProvider(flatId),
-                        ),
-                        child: const Text('Retry'),
-                      ),
-                    ),
-                  ),
-                  data: (repayments) {
-                    if (repayments.isEmpty) {
-                      return const Card(
-                        child: Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Center(child: Text('No repayments yet.')),
-                        ),
-                      );
-                    }
-                    return Column(
-                      children: repayments.map((rep) {
-                        final fromName =
-                            _memberName(memberById, rep.fromMemberId);
-                        final toName = _memberName(memberById, rep.toMemberId);
-                        final canCancel = rep.status.isRecorded &&
-                            currentMember != null &&
-                            (currentMember.role.canManageMembers ||
-                                rep.createdBy == currentUserId);
-                        final directionTitle = _repaymentDirectionTitle(
-                          rep: rep,
-                          currentMemberId: currentMember?.id,
-                          fromName: fromName,
-                          toName: toName,
-                        );
-                        final amountLabel = _repaymentAmountLabel(
-                          rep: rep,
-                          currentMemberId: currentMember?.id,
-                        );
-                        return Card(
-                          child: ListTile(
-                            leading: Icon(
-                              rep.status.isCancelled
-                                  ? Icons.cancel_outlined
-                                  : Icons.payments_outlined,
-                            ),
-                            title: Text(directionTitle),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(amountLabel),
-                                Text(
-                                  StatementFormatters.formatTimestampUtc(
-                                    rep.occurredAt,
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: AppCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'I Owe',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.textMutedOf(context),
+                                    ),
                                   ),
-                                ),
-                                if (rep.description != null &&
-                                    rep.description!.trim().isNotEmpty)
-                                  Text(rep.description!),
-                                Text(
-                                  rep.status.dbValue,
-                                  style: TextStyle(
-                                    color: rep.status.isCancelled
-                                        ? Theme.of(context).colorScheme.error
-                                        : Theme.of(context)
-                                            .colorScheme
-                                            .primary,
-                                    fontWeight: FontWeight.w600,
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    AppFormatters.inrPaise(displayIOwe),
+                                    style: const TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.error,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  rep.amount.formatInr(),
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleSmall
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        decoration: rep.status.isCancelled
-                                            ? TextDecoration.lineThrough
-                                            : null,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+
+                      // 3-Column Metrics Strip: Total Given / Total Received / Net Position
+                      AppCard(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _MiniMetric(
+                                label: 'Total Given',
+                                value: AppFormatters.inrPaise(
+                                    overview.totalGivenPaise),
+                              ),
+                            ),
+                            Expanded(
+                              child: _MiniMetric(
+                                label: 'Total Received',
+                                value: AppFormatters.inrPaise(
+                                    overview.totalReceivedPaise),
+                              ),
+                            ),
+                            Expanded(
+                              child: _MiniMetric(
+                                label: 'Net Position',
+                                value: AppFormatters.inrPaise(
+                                  overview.netPositionPaise,
+                                  showPlus: true,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+
+                      Text(
+                        'Outstanding by Person',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimaryOf(context),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+
+                      // Per-Counterparty Rows (never cross-netted)
+                      if (overview.counterparties.isEmpty)
+                        const AppEmptyState(
+                          icon: Icons.handshake_outlined,
+                          title: 'No flatmates yet',
+                          subtitle:
+                              'Personal loans with flatmates will appear here.',
+                        )
+                      else
+                        AppCard(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 4,
+                          ),
+                          child: Column(
+                            children:
+                                overview.counterparties.indexed.map((entry) {
+                              final idx = entry.$1;
+                              final cp = entry.$2;
+                              final member = cp.member;
+                              final fullName = member.fullName;
+                              final firstName = fullName.split(' ').first;
+                              final netForYouPaise = cp.netBalancePaise;
+
+                              final statusLine = netForYouPaise > 0
+                                  ? '${cp.entryCount} entry(s) · $firstName owes you'
+                                  : netForYouPaise < 0
+                                      ? '${cp.entryCount} entry(s) · You owe $firstName'
+                                      : '${cp.entryCount} entry(s) · All square';
+
+                              final amountColor = netForYouPaise > 0
+                                  ? AppColors.success
+                                  : netForYouPaise < 0
+                                      ? AppColors.error
+                                      : AppColors.textMutedOf(context);
+
+                              return Column(
+                                children: [
+                                  if (idx > 0) const Divider(height: 1),
+                                  InkWell(
+                                    onTap: netForYouPaise != 0 &&
+                                            currentMember != null
+                                        ? () {
+                                            final debtorId = netForYouPaise > 0
+                                                ? member.id
+                                                : currentMember.id;
+                                            final creditorId =
+                                                netForYouPaise > 0
+                                                    ? currentMember.id
+                                                    : member.id;
+                                            Navigator.of(context).push(
+                                              MaterialPageRoute<void>(
+                                                builder: (_) =>
+                                                    CreatePersonalRepaymentScreen(
+                                                  flatId: flatId,
+                                                  debtorMemberId: debtorId,
+                                                  creditorMemberId: creditorId,
+                                                  outstandingPaise:
+                                                      netForYouPaise.abs(),
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                        : () => context.push(
+                                              '/flats/$flatId/personal-ledger/new',
+                                            ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 12),
+                                      child: Row(
+                                        children: [
+                                          AppAvatar(
+                                            name: fullName,
+                                            avatarUrl: member.avatarUrl,
+                                            size: 38,
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  'You ↔ $fullName',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 13.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color:
+                                                        AppColors.textPrimaryOf(
+                                                            context),
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  statusLine,
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    color:
+                                                        AppColors.textMutedOf(
+                                                            context),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            AppFormatters.inrPaise(
+                                              netForYouPaise,
+                                              showPlus: true,
+                                            ),
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: amountColor,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures()
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          const Icon(
+                                            Icons.chevron_right,
+                                            size: 16,
+                                            color: AppColors.textHint,
+                                          ),
+                                        ],
                                       ),
-                                ),
-                                if (canCancel)
-                                  PopupMenuButton<String>(
-                                    tooltip: 'Repayment actions',
-                                    enabled: !repaymentActionState.isSubmitting,
-                                    onSelected: (value) {
-                                      if (value == 'cancel') {
-                                        _confirmCancelRepayment(
-                                          context,
-                                          ref,
-                                          rep,
-                                          fromName: fromName,
-                                          toName: toName,
-                                        );
-                                      }
-                                    },
-                                    itemBuilder: (ctx) => const [
-                                      PopupMenuItem(
-                                        value: 'cancel',
-                                        child: Text('Cancel Repayment'),
+                                    ),
+                                  ),
+                                ],
+                              );
+                            }).toList(),
+                          ),
+                        ),
+
+                      // Pending Repayments awaiting confirmation
+                      if (pendingRepayments.isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        Text(
+                          'Pending Repayments',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimaryOf(context),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        ...pendingRepayments.map((r) {
+                          final fromName =
+                              memberById[r.fromMemberId]?.fullName ??
+                                  'Flatmate';
+                          final toName =
+                              memberById[r.toMemberId]?.fullName ?? 'Flatmate';
+                          final isCreditor = currentMember != null &&
+                              r.toMemberId == currentMember.id;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: AppCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        '$fromName → $toName',
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                          color:
+                                              AppColors.textPrimaryOf(context),
+                                        ),
+                                      ),
+                                      Text(
+                                        AppFormatters.inrPaise(r.amountPaise),
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color:
+                                              AppColors.textPrimaryOf(context),
+                                        ),
                                       ),
                                     ],
                                   ),
-                              ],
+                                  if (isCreditor) ...[
+                                    const SizedBox(height: 10),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: AppButton(
+                                            label: 'Cancel',
+                                            variant:
+                                                AppButtonVariant.destructive,
+                                            height: 36,
+                                            onPressed: () => ref
+                                                .read(
+                                                    personalRepaymentsControllerProvider
+                                                        .notifier)
+                                                .cancelRepayment(
+                                                  flatId: flatId,
+                                                  repaymentId: r.id,
+                                                ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                      ],
+
+                      // Complete Personal Transaction History
+                      const SizedBox(height: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Personal Transaction History',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimaryOf(context),
                             ),
                           ),
-                        );
-                      }).toList(growable: false),
-                    );
-                  },
-                ),
-              ],
+                          if (filteredHistory.length > 8)
+                            TextButton(
+                              onPressed: () => setState(
+                                  () => _showAllHistory = !_showAllHistory),
+                              child: Text(
+                                _showAllHistory
+                                    ? 'Show Less'
+                                    : 'View All Transactions',
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: _HistoryFilter.values.map((f) {
+                            final selected = _historyFilter == f;
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: ChoiceChip(
+                                label: Text(f.label),
+                                selected: selected,
+                                onSelected: (_) =>
+                                    setState(() => _historyFilter = f),
+                              ),
+                            );
+                          }).toList(growable: false),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      if (visibleHistory.isEmpty)
+                        const AppEmptyState(
+                          icon: Icons.receipt_long_outlined,
+                          title: 'No personal transactions',
+                          subtitle:
+                              'Recorded loans, repayments, and cancelled entries will appear here.',
+                        )
+                      else
+                        AppCard(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 6,
+                          ),
+                          child: Column(
+                            children: visibleHistory.indexed.map((entry) {
+                              final idx = entry.$1;
+                              final item = entry.$2;
+                              final local = item.occurredAt.toLocal();
+                              final dateStr = AppFormatters.isoDate(local);
+                              final timeStr =
+                                  '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+
+                              return Column(
+                                children: [
+                                  if (idx > 0) const Divider(height: 1),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 10),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                item.directionLabel,
+                                                style: TextStyle(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  decoration: item.isCancelled
+                                                      ? TextDecoration
+                                                          .lineThrough
+                                                      : null,
+                                                  color:
+                                                      AppColors.textPrimaryOf(
+                                                          context),
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                '$dateStr · $timeStr${item.description.isNotEmpty ? ' · ${item.description}' : ''}',
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: AppColors.textMutedOf(
+                                                      context),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.end,
+                                          children: [
+                                            Text(
+                                              AppFormatters.inrPaise(
+                                                  item.amountPaise),
+                                              style: TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w700,
+                                                decoration: item.isCancelled
+                                                    ? TextDecoration.lineThrough
+                                                    : null,
+                                                color: item.isCancelled
+                                                    ? AppColors.textMutedOf(
+                                                        context)
+                                                    : (item.isPaidByMe
+                                                        ? AppColors.error
+                                                        : AppColors.success),
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures()
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            AppStatusText(
+                                              label: item.statusLabel,
+                                              kind: item.isCancelled
+                                                  ? AppStatusKind.rejected
+                                                  : AppStatusKind.approved,
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
             ),
-          );
-        },
-      ),
     );
   }
 
-  static String _memberName(
-    Map<String, FlatMember> byId,
-    String memberId,
-  ) {
-    final m = byId[memberId];
-    if (m != null && m.fullName.trim().isNotEmpty) {
-      return m.fullName.trim();
-    }
-    return 'FlatMaates Member';
-  }
-
-  /// Translates DB balance (`positive = owed`, `negative = owes`) into the
-  /// current user's perspective.
-  static String _roommatePerspectiveLabel(String name, int balancePaise) {
-    if (balancePaise < 0) {
-      return '$name owes you ${Money.fromPaise(-balancePaise).formatInr()}';
-    }
-    if (balancePaise > 0) {
-      return 'You owe $name ${Money.fromPaise(balancePaise).formatInr()}';
-    }
-    return 'Settled';
-  }
-
-  static String _repaymentDirectionTitle({
-    required PersonalRepayment rep,
+  List<_HistoryItem> _buildHistoryItems({
     required String? currentMemberId,
-    required String fromName,
-    required String toName,
+    required Map<String, FlatMember> memberById,
+    required List<PersonalTransaction> transactions,
+    required List<PersonalRepayment> repayments,
   }) {
-    if (currentMemberId != null) {
-      if (rep.toMemberId == currentMemberId) return '$fromName → You';
-      if (rep.fromMemberId == currentMemberId) return 'You → $toName';
-    }
-    return '$fromName → $toName';
-  }
+    final items = <_HistoryItem>[];
 
-  static String _repaymentAmountLabel({
-    required PersonalRepayment rep,
-    required String? currentMemberId,
-  }) {
-    final formatted = rep.amount.formatInr();
-    if (currentMemberId != null) {
-      if (rep.toMemberId == currentMemberId) return '$formatted received';
-      if (rep.fromMemberId == currentMemberId) return '$formatted paid';
-    }
-    return formatted;
-  }
-
-  static String _transactionDirectionTitle({
-    required PersonalTransaction tx,
-    required String? currentMemberId,
-    required String fromName,
-    required String toName,
-  }) {
-    if (currentMemberId != null) {
-      if (tx.fromMemberId == currentMemberId) return 'You gave $toName';
-      if (tx.toMemberId == currentMemberId) return '$fromName gave you';
-    }
-    return '$fromName → $toName';
-  }
-
-  static String _outstandingPerspectiveLabel({
-    required PersonalOutstanding outstanding,
-    required String? currentMemberId,
-    required String debtorName,
-    required String creditorName,
-  }) {
-    final amountStr = outstanding.outstanding.formatInr();
-    if (currentMemberId != null) {
-      if (outstanding.creditorMemberId == currentMemberId) {
-        return '$debtorName\nowes you $amountStr';
+    for (final tx in transactions) {
+      if (currentMemberId != null &&
+          tx.fromMemberId != currentMemberId &&
+          tx.toMemberId != currentMemberId) {
+        continue;
       }
-      if (outstanding.debtorMemberId == currentMemberId) {
-        return 'You owe $creditorName $amountStr';
-      }
-    }
-    return '$debtorName owes $creditorName $amountStr';
-  }
+      final fromName =
+          memberById[tx.fromMemberId]?.fullName.split(' ').first ?? 'Flatmate';
+      final toName =
+          memberById[tx.toMemberId]?.fullName.split(' ').first ?? 'Flatmate';
+      final isPaidByMe =
+          currentMemberId != null && tx.fromMemberId == currentMemberId;
+      final counterparty = isPaidByMe ? toName : fromName;
+      final direction = currentMemberId == null
+          ? '$fromName paid $toName'
+          : (isPaidByMe ? 'You paid $toName' : '$fromName paid you');
 
-  void _openCreateRepayment(
-    BuildContext context,
-    PersonalOutstanding outstanding,
-  ) {
-    if (GoRouter.maybeOf(context) != null) {
-      context.push(
-        '/flats/$flatId/personal-ledger/repay',
-        extra: {
-          'debtorMemberId': outstanding.debtorMemberId,
-          'creditorMemberId': outstanding.creditorMemberId,
-          'outstandingPaise': outstanding.outstandingPaise,
-        },
+      items.add(
+        _HistoryItem(
+          occurredAt: tx.occurredAt,
+          counterpartyName: counterparty,
+          directionLabel: direction,
+          amountPaise: tx.amountPaise,
+          description: tx.description?.trim() ?? '',
+          statusLabel:
+              tx.status == PersonalTransactionStatus.cancelled
+                  ? 'CANCELLED'
+                  : 'Recorded',
+          isCancelled: tx.status == PersonalTransactionStatus.cancelled,
+          isRepayment: false,
+          isPaidByMe: isPaidByMe,
+        ),
       );
-      return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => CreatePersonalRepaymentScreen(
-          flatId: flatId,
-          debtorMemberId: outstanding.debtorMemberId,
-          creditorMemberId: outstanding.creditorMemberId,
-          outstandingPaise: outstanding.outstandingPaise,
+
+    for (final r in repayments) {
+      if (currentMemberId != null &&
+          r.fromMemberId != currentMemberId &&
+          r.toMemberId != currentMemberId) {
+        continue;
+      }
+      final fromName =
+          memberById[r.fromMemberId]?.fullName.split(' ').first ?? 'Flatmate';
+      final toName =
+          memberById[r.toMemberId]?.fullName.split(' ').first ?? 'Flatmate';
+      final isPaidByMe =
+          currentMemberId != null && r.fromMemberId == currentMemberId;
+      final counterparty = isPaidByMe ? toName : fromName;
+      final direction = currentMemberId == null
+          ? '$fromName repaid $toName'
+          : (isPaidByMe ? 'You repaid $toName' : '$fromName repaid you');
+
+      items.add(
+        _HistoryItem(
+          occurredAt: r.occurredAt,
+          counterpartyName: counterparty,
+          directionLabel: direction,
+          amountPaise: r.amountPaise,
+          description: r.description?.trim() ?? 'Repayment',
+          statusLabel: r.status == PersonalRepaymentStatus.cancelled
+              ? 'CANCELLED'
+              : 'Recorded',
+          isCancelled: r.status == PersonalRepaymentStatus.cancelled,
+          isRepayment: true,
+          isPaidByMe: isPaidByMe,
         ),
-      ),
-    );
+      );
+    }
+
+    items.sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
+    return items;
   }
 
-  Future<void> _confirmCancelRepayment(
-    BuildContext context,
-    WidgetRef ref,
-    PersonalRepayment rep, {
-    required String fromName,
-    required String toName,
-  }) async {
-    final amountStr = rep.amount.formatInr();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Cancel this repayment?'),
-        content: Text(
-          '$amountStr from $fromName to $toName\n\nCancelling it will restore $amountStr to the outstanding balance.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Keep'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Cancel Repayment'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true) {
-      await ref
-          .read(personalRepaymentsControllerProvider.notifier)
-          .cancelRepayment(flatId: flatId, repaymentId: rep.id);
-    }
-  }
-
-  Future<void> _confirmCancel(
-    BuildContext context,
-    WidgetRef ref,
-    PersonalTransaction tx,
-  ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Cancel this personal transaction?'),
-        content: const Text(
-          'This will mark the transaction as cancelled.\nThe transaction will remain in history.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Keep Transaction'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Cancel Transaction'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true) {
-      await ref
-          .read(personalTransactionsControllerProvider.notifier)
-          .cancelTransaction(flatId: flatId, transactionId: tx.id);
-    }
+  List<_HistoryItem> _filterHistory(List<_HistoryItem> items) {
+    return switch (_historyFilter) {
+      _HistoryFilter.all => items,
+      _HistoryFilter.received =>
+        items.where((i) => !i.isPaidByMe && !i.isCancelled).toList(),
+      _HistoryFilter.paid =>
+        items.where((i) => i.isPaidByMe && !i.isCancelled).toList(),
+      _HistoryFilter.repayments =>
+        items.where((i) => i.isRepayment).toList(),
+      _HistoryFilter.cancelled =>
+        items.where((i) => i.isCancelled).toList(),
+    };
   }
 }
 
-class _MyPersonalPositionCard extends StatelessWidget {
-  const _MyPersonalPositionCard({required this.balance});
+class _MiniMetric extends StatelessWidget {
+  const _MiniMetric({required this.label, required this.value});
 
-  final PersonalBalance? balance;
+  final String label;
+  final String value;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final b = balance;
-    final headline = switch (b?.balancePaise ?? 0) {
-      > 0 => 'You are owed ${Money.fromPaise(b!.balancePaise).formatInr()}',
-      < 0 => 'You owe ${Money.fromPaise(-b!.balancePaise).formatInr()}',
-      _ => 'Settled',
-    };
-    final given = (b?.moneyGiven ?? Money.zero).formatInr();
-    final received = (b?.moneyReceived ?? Money.zero).formatInr();
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('My Personal Position', style: theme.textTheme.labelLarge),
-            Text(
-              'Transaction-only net position (before repayments)',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(headline, style: theme.textTheme.headlineSmall),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Given', style: theme.textTheme.bodySmall),
-                      Text(given, style: theme.textTheme.titleMedium),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Received', style: theme.textTheme.bodySmall),
-                      Text(received, style: theme.textTheme.titleMedium),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            color: AppColors.textMutedOf(context),
+          ),
         ),
-      ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimaryOf(context),
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
     );
   }
 }

@@ -16,7 +16,7 @@ final class SupabaseRecurringBillsRepository implements RecurringBillsRepository
   final AppDatabase? _db;
 
   static const _selectCols =
-      'id, flat_id, name, category, expected_amount_paise, frequency, due_day, active, created_by, created_at, updated_at';
+      'id, flat_id, name, category, expected_amount_paise, frequency, due_day, reminder_days_before, active, created_by, created_at, updated_at';
 
   @override
   Future<Result<List<RecurringBill>>> getFlatBills(String flatId) async {
@@ -72,6 +72,7 @@ final class SupabaseRecurringBillsRepository implements RecurringBillsRepository
     required Money expectedAmount,
     BillFrequency frequency = BillFrequency.monthly,
     required int dueDay,
+    int reminderDaysBefore = 3,
   }) async {
     final check = RecurringBillValidators.validateInput(
       name: name,
@@ -101,6 +102,7 @@ final class SupabaseRecurringBillsRepository implements RecurringBillsRepository
             'expected_amount_paise': expectedAmount.paise,
             'frequency': frequency.dbValue,
             'due_day': dueDay,
+            'reminder_days_before': reminderDaysBefore,
             'active': true,
             'created_by': userId,
           })
@@ -130,6 +132,7 @@ final class SupabaseRecurringBillsRepository implements RecurringBillsRepository
     Money? expectedAmount,
     BillFrequency? frequency,
     int? dueDay,
+    int? reminderDaysBefore,
     bool? active,
   }) async {
     if (name != null && (name.trim().length < 2 || name.trim().length > 100)) {
@@ -223,6 +226,7 @@ final class SupabaseRecurringBillsRepository implements RecurringBillsRepository
         expectedAmount: Money.fromPaise((row['expected_amount_paise'] as num).toInt()),
         frequency: freqRes.valueOrNull!,
         dueDay: (row['due_day'] as num).toInt(),
+        reminderDaysBefore: (row['reminder_days_before'] as num?)?.toInt() ?? 3,
         active: row['active'] as bool,
         createdBy: row['created_by'] as String,
         createdAt: DateTime.parse(row['created_at'] as String),

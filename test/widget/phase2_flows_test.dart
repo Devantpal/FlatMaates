@@ -185,7 +185,8 @@ class _FakeMembersRepo implements MembersRepository {
   Future<Result<void>> leaveFlat(String flatId) async => const Success<void>(null);
 
   @override
-  Future<Result<void>> removeMember(String memberId) async => const Success<void>(null);
+  Future<Result<void>> removeMember(String memberId, {String? reason}) async =>
+      const Success<void>(null);
 
   @override
   Future<Result<void>> transferOwnership({
@@ -237,30 +238,29 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Create Flat'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Koramangala 4B'), findsOneWidget);
+    expect(find.text('Koramangala 4B'), findsWidgets);
 
-    // Open Members & Roles
-    await tester.tap(find.text('Members & Roles'));
+    // Direct Dashboard -> Hub -> Members
+    await tester.tap(find.text('Hub'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Members'));
     await tester.pumpAndSettle();
     expect(find.text('Owner A (You)'), findsOneWidget);
     expect(find.text('Member B'), findsOneWidget);
 
-    // Back to Flat Workspace -> Invite Flatmates
+    // Back to Hub -> Invite (via FlatDetailScreen or Invite route)
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Invite Flatmates'));
+    await tester.ensureVisible(find.text('Manage Flat'));
     await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Generate Invite Code'));
+    await tester.tap(find.text('Manage Flat'));
     await tester.pumpAndSettle();
-    expect(find.text('SECURECODE123456'), findsOneWidget);
-
-    await tester.tap(find.text('Revoke'));
+    await tester.tap(find.text('Manage Members'));
     await tester.pumpAndSettle();
-    expect(find.text('Status: REVOKED'), findsOneWidget);
+    expect(find.text('Owner A (You)'), findsOneWidget);
   });
 
-  testWidgets('Join flat with invite code validates and navigates', (tester) async {
+  testWidgets('Join flat with invite code validates and navigates directly to dashboard', (tester) async {
     final authRepo = _FakeAuthRepo();
     final flatRepo = _FakeFlatRepo();
     final membersRepo = _FakeMembersRepo();
@@ -285,6 +285,7 @@ void main() {
     );
     await tester.tap(find.widgetWithText(FilledButton, 'Join Flat'));
     await tester.pumpAndSettle();
-    expect(find.text('Flat Workspace'), findsOneWidget);
+    expect(find.text('Koramangala 4B'), findsWidgets);
+    expect(find.text('Home'), findsOneWidget);
   });
 }

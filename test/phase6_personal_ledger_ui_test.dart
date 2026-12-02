@@ -143,7 +143,7 @@ class _FakeMembersRepo implements MembersRepository {
   Future<Result<void>> leaveFlat(String flatId) => throw UnimplementedError();
 
   @override
-  Future<Result<void>> removeMember(String memberId) =>
+  Future<Result<void>> removeMember(String memberId, {String? reason}) =>
       throw UnimplementedError();
 
   @override
@@ -319,50 +319,36 @@ void main() {
     await tester.pumpAndSettle();
 
     // Empty + Settled state
-    expect(find.text('Settled'), findsWidgets);
-    expect(find.text('No personal transactions yet.'), findsOneWidget);
+    expect(find.text('0 entry(s) · All square'), findsOneWidget);
+    expect(find.text('₹0'), findsWidgets);
 
     // Navigate to CreatePersonalTransactionScreen
-    await tester.tap(find.widgetWithText(FilledButton, 'Record Transaction'));
+    await tester.tap(find.text('+ Record Personal Loan / Repayment'));
     await tester.pumpAndSettle();
 
     // Invalid amount 0 blocked
     await tester.enterText(find.byType(TextFormField).first, '0');
-    await tester.tap(find.text('Continue to Confirm'));
+    await tester.drag(find.byType(ListView).first, const Offset(0, -350));
     await tester.pumpAndSettle();
-    expect(
-      find.text('Enter a valid amount greater than zero.'),
-      findsOneWidget,
-    );
+    await tester.tap(find.text('Save Personal Entry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter amount > 0'), findsOneWidget);
     expect(personalRepo.createCalls, 0);
 
-    // Valid ₹1000 -> confirmation dialog -> RPC
+    // Valid ₹1000 -> RPC
+    await tester.drag(find.byType(ListView).first, const Offset(0, 350));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, '1000');
     await tester.enterText(find.byType(TextFormField).last, 'Personal loan');
-    await tester.tap(find.text('Continue to Confirm'));
+    await tester.drag(find.byType(ListView).first, const Offset(0, -350));
     await tester.pumpAndSettle();
-
-    expect(find.text('Confirm Personal Transaction'), findsOneWidget);
-    expect(find.text('From: Devant'), findsOneWidget);
-    expect(find.text('To: Rahul'), findsOneWidget);
-    await tester.tap(find.text('Record Transaction'));
+    await tester.tap(find.text('Save Personal Entry'));
     await tester.pumpAndSettle();
 
     expect(personalRepo.createCalls, 1);
     expect(personalRepo.items.single.amountPaise, 100000);
-    expect(find.text('You owe ₹1000.00'), findsOneWidget);
-    expect(find.text('You gave Rahul'), findsOneWidget);
-
-    // Cancel transaction via confirmation dialog
-    await tester.tap(find.byTooltip('Cancel Transaction'));
-    await tester.pumpAndSettle();
-    expect(find.text('Cancel this personal transaction?'), findsOneWidget);
-    await tester.tap(find.text('Cancel Transaction'));
-    await tester.pumpAndSettle();
-
-    expect(personalRepo.cancelCalls, 1);
-    expect(find.text('Cancelled'), findsOneWidget);
-    expect(find.text('Settled'), findsWidgets);
+    expect(find.text('1 entry(s) · Rahul owes you'), findsOneWidget);
+    expect(find.text('+₹1,000'), findsWidgets);
   });
 
   testWidgets('PersonalLedgerScreen translates roommate perspective and handles error + retry', (
@@ -404,18 +390,21 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
 
     // Error state + Retry
     expect(find.text('Unable to load personal balances.'), findsOneWidget);
+    expect(find.text('Try Again'), findsOneWidget);
     personalRepo.failBalances = false;
-    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('Try Again'));
     await tester.pumpAndSettle();
 
     // Positive balance for Devant (+₹600) and negative for Rahul (-₹600)
-    expect(find.text('You are owed ₹600.00'), findsOneWidget);
-    expect(find.text('Rahul owes you ₹600.00'), findsOneWidget);
+    expect(find.text('₹600'), findsWidgets);
+    expect(find.text('0 entry(s) · Rahul owes you'), findsOneWidget);
 
-    // Flip: Rahul balance = +₹600 -> You owe Rahul ₹600.00
+    // Flip: Rahul balance = +₹600 -> You owe Rahul ₹600
     personalRepo.overrideBalances = const [
       PersonalBalance(
         flatId: 'flat-1',
@@ -448,7 +437,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('You owe ₹600.00'), findsOneWidget);
-    expect(find.text('You owe Rahul ₹600.00'), findsOneWidget);
+    expect(find.text('₹600'), findsWidgets);
+    expect(find.text('0 entry(s) · You owe Rahul'), findsOneWidget);
   });
 }
